@@ -5106,9 +5106,23 @@ function conserveMomentum(frags, expectedP) {
  * on keeps a chip off a low-density rubble pile as loose as the pile was, rather
  * than having it appear as a dense speck a thousandth of the size.
  */
+/* A collision's solid fragments come in every size from a pebble a centimetre
+   across up to 10,000 km (a little smaller than the Earth), never bigger: a
+   mass is shared out between them unevenly, a few big ones and many small. */
+const FRAG_R_MIN = 0.5e-11, FRAG_R_MAX = 0.005;      // radius in Gm: 1 cm and 10,000 km across
+const fragR = (r) => clamp(r, FRAG_R_MIN, FRAG_R_MAX);
+/** `total` shared between `n` pieces, a few big and many small (spanning nine orders of magnitude). */
+function fragShares(total, n) {
+  const w = [];
+  for (let i = 0; i < n; i++) w.push(Math.pow(10, -9 * Math.pow(Math.random(), 0.7)));
+  const t = w.reduce((a, v) => a + v, 0);
+  return w.map(v => total * v / t);
+}
+
 function spawnDebris(center, baseVel, massEach, count, spread, minDist, puff, aim, recoil) {
   const made = [];
   const blow = puff > 0 ? puff : 1;
+  const shares = fragShares(massEach * count, count);
   for (let i = 0; i < count; i++) {
     if (sim.bodies.length >= MAX_BODIES) break;
     let dir;
@@ -5122,9 +5136,9 @@ function spawnDebris(center, baseVel, massEach, count, spread, minDist, puff, ai
       ? plumeStart(center, aim, dir, minDist * 0.8, minDist * rnd(0.05, 0.3))
       : center.clone().addScaledVector(dir, minDist * rnd(1.05, 2.2));
     const vel = baseVel.clone().addScaledVector(dir, spread * (aim ? rnd(0.7, 1.15) : rnd(0.35, 1.15)));
-    const type = massEach > 0.004 ? 'moon' : 'asteroid';
-    const fm = Math.max(massEach, 1e-7);
-    made.push(makeBody(type, pos, vel, { mass: fm, r: trueRadius(type, fm) * blow,
+    const fm = Math.max(shares[i], 1e-30);
+    const type = fm > 0.004 ? 'moon' : 'asteroid';
+    made.push(makeBody(type, pos, vel, { mass: fm, r: fragR(trueRadius(type, fm) * blow),
       name: 'Debris ' + (sim.nextId), rubble: true }));
   }
   settleMomentum(made, baseVel, aim ? recoil : null);
@@ -7819,7 +7833,7 @@ function tidalDisrupt(s, P, d) {
     made.push(makeBody(ft, pos, vel,
       { mass: fm, name: 'Ring frag', rubble: true, coreT: s.coreT,
         // Chips off a loose body are loose too — see spawnDebris.
-        r: trueRadius(ft, fm) * (s.rFactor > 0 ? s.rFactor : 1) }));
+        r: fragR(trueRadius(ft, fm) * (s.rFactor > 0 ? s.rFactor : 1)) }));
   }
   // The ring should drift exactly as the moon did, not gain a net kick.
   let tot = 0;
@@ -10869,8 +10883,9 @@ function spawnClumps(center, baseVel, totalMass, count, spread, minDist, solidCh
     // Solid knots are the pieces that never got hot enough to boil.
     const solid = Math.random() < (solidChance != null ? solidChance : 0.3);
     if (solid) {
-      made.push(makeBody(each > 0.004 ? 'moon' : 'asteroid', pos, vel,
-        { mass: each, name: 'Fragment ' + sim.nextId, rubble: true, coreT: 3200 }));
+      const ft = each > 0.004 ? 'moon' : 'asteroid';
+      made.push(makeBody(ft, pos, vel,
+        { mass: each, r: fragR(trueRadius(ft, each)), name: 'Fragment ' + sim.nextId, rubble: true, coreT: 3200 }));
     } else if (Math.random() < 0.45) {
       // the hottest knots aren't gas any more — they're plasma
       const b = makeBody('plasma', pos, vel, { mass: each, name: 'Plasma ' + sim.nextId });
