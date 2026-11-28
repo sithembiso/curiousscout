@@ -8783,6 +8783,9 @@ const EVEREST_PROFILE = [[-1, 0], [-0.92, 0.15], [-0.82, 0.22], [-0.65, 0.37], [
   [-0.38, 0.36], [-0.31, 0.25], [-0.2, 0.33], [-0.1, 0.48], [0.0, 0.66], [0.06, 0.88], [0.12, 1.0], [0.18, 0.93],
   [0.26, 0.8], [0.36, 0.62], [0.41, 0.5], [0.48, 0.36], [0.56, 0.29], [0.66, 0.34], [0.76, 0.45], [0.82, 0.27],
   [0.89, 0.15], [1, 0]];
+// the peaks: [west-east, south-north, height, reach], all in the ridge's own units
+const EVEREST_PEAKS = [[-0.53, 0.0, 0.53, 0.42], [0.12, 0.0, 1.0, 0.62], [0.32, -0.05, 0.78, 0.38],
+  [-0.15, 0.06, 0.40, 0.32], [0.76, 0.02, 0.45, 0.30], [0.02, 0.28, 0.52, 0.34], [0.2, -0.3, 0.56, 0.34]];
 function everestProfile(x) {
   const P = EVEREST_PROFILE;
   if (x <= -1 || x >= 1) return 0;
@@ -8800,7 +8803,7 @@ function buildEverest(b) {
   const n = new THREE.Vector3(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th));
   const east = new THREE.Vector3(Math.sin(ph), 0, Math.cos(ph)).normalize();
   const north = new THREE.Vector3().crossVectors(n, east).normalize();
-  const H = reliefOf(b.type) * 0.85;          // summit height over the ground around it, in Earth radii
+  const H = reliefOf(b.type) * 0.32;          // summit height over the ground around it, in Earth radii
   const A = H * 1.25;                          // half the length of the ridge, as an angle
   const N = 140;
   const noise = fbm3(8849, 9, 4);
@@ -8811,14 +8814,21 @@ function buildEverest(b) {
   for (let j = 0; j <= N; j++) {
     for (let i = 0; i <= N; i++) {
       const x = i / N * 2 - 1, y = j / N * 2 - 1;
-      // the ridge, falling away north and south; the faces are steep near the top
-      const P = everestProfile(x);
-      const wide = 0.55 + 0.35 * P;                    // a broad massif, not a wall
-      const across = Math.exp(-Math.pow(Math.abs(y) / wide, 1.3));
+      /* A massif of real peaks, each rising to a point on every side, joined by
+         a lower ridge along the line of the drawing; seen side-on from the
+         south its outline is the drawing's. */
+      let pk = 0;
+      for (const [px, py, ph, pr] of EVEREST_PEAKS) {
+        const dd = Math.hypot(x - px, (y - py) * 1.15);
+        if (dd < pr) pk = Math.max(pk, ph * Math.pow(1 - dd / pr, 1.25));
+      }
+      const P = Math.max(pk, everestProfile(x) * 0.55 * Math.exp(-Math.pow(y / 0.3, 2)));
+      const across = 1;
       d.copy(n).addScaledVector(east, x * A).addScaledVector(north, y * A).normalize();
       // jagged: gullies and buttresses cut into the faces, more of them up high
       // (only on the high ground: on its low slopes the gullies came out as dark slivers)
-      const rough = (noise(d.x * 28, d.y * 28, d.z * 28) - 0.5) * 0.16 * Math.sqrt(P * across) * smoothstep(clamp((P * across - 0.25) / 0.35, 0, 1));
+      // (worked out across the mountain itself, so there are dozens of them, not one)
+      const rough = ((noise(x * 7, y * 7, 3.1) - 0.5) * 0.22 + (noise(x * 19, y * 19, 8.7) - 0.5) * 0.1) * Math.sqrt(P) * smoothstep(clamp((P - 0.18) / 0.3, 0, 1));
       let h = Math.max(0, P * across + rough);
       hs.push(h);
       const g = surfRadiusAt(b, d);
@@ -8829,9 +8839,9 @@ function buildEverest(b) {
       // snow over the top of the summit and on the tip of the east peak
       const snowLine = x > 0.6 ? 0.35 : 0.58;
       const snow = smoothstep(clamp((h - snowLine) / 0.06, 0, 1));
-      const rk = noise(d.x * 90, d.y * 90, d.z * 90);
+      const rk = noise(x * 30, y * 30, 5.5);
       // its foothills take on the colour of the high plateau they rise out of, so they meet it with no seam
-      const foot = 1 - smoothstep(clamp((h - 0.13) / 0.22, 0, 1));
+      const foot = 1 - smoothstep(clamp((h - 0.12) / 0.1, 0, 1));
       const c = [0, 1, 2].map(k => lerp(lerp(lerp(ROCK2[k], ROCK[k], rk), PLATEAU[k], foot), SNOW[k], snow));
       col.push(c[0], c[1], c[2]);
     }
@@ -8840,8 +8850,8 @@ function buildEverest(b) {
   // only flicker against the land it lies on
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const a = j * (N + 1) + i, bb = a + 1, c = a + N + 1, dd = c + 1;
-    if (Math.max(hs[a], hs[bb], hs[c], hs[dd]) < 0.13) continue;
-    idx.push(a, c, bb, bb, c, dd);
+    if (Math.max(hs[a], hs[bb], hs[c], hs[dd]) < 0.115) continue;
+    idx.push(a, bb, c, bb, dd, c);      // wound to face outward (east, then north)
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
