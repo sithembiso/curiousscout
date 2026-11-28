@@ -8765,6 +8765,104 @@ function reliefOf(type) {
 /** Roughly how far the tallest peak stands above the mean radius. */
 const reliefTop = (type) => reliefOf(type) * 0.40;
 
+/* -------------------------------------------------------------- Mount Everest */
+/*
+ * The Earth's highest mountain, built as its own finely-made piece of ground
+ * on the Earth's real map at 27.99°N 86.93°E, in the shape the player drew:
+ * a long ridge running east-west with a big summit a little east of the
+ * middle, a lower rocky peak to the west across a saddle, and a small peak to
+ * the east; snow over the top of the summit and on the tip of the east peak.
+ * Real Everest is 8,849 m. Every mountain here is drawn about 34 times taller
+ * than it really is (or they would not show at all), and Everest gets the same
+ * treatment and a little more, so it towers over the Himalayas around it,
+ * the highest point on the planet.
+ */
+const EVEREST = { lat: 27.988, lon: 86.925 };
+// the ridge's profile, west (-1) to east (+1), as a share of the summit's height
+const EVEREST_PROFILE = [[-1, 0], [-0.92, 0.15], [-0.82, 0.22], [-0.65, 0.37], [-0.53, 0.53], [-0.45, 0.45],
+  [-0.38, 0.36], [-0.31, 0.25], [-0.2, 0.33], [-0.1, 0.48], [0.0, 0.66], [0.06, 0.88], [0.12, 1.0], [0.18, 0.93],
+  [0.26, 0.8], [0.36, 0.62], [0.41, 0.5], [0.48, 0.36], [0.56, 0.29], [0.66, 0.34], [0.76, 0.45], [0.82, 0.27],
+  [0.89, 0.15], [1, 0]];
+function everestProfile(x) {
+  const P = EVEREST_PROFILE;
+  if (x <= -1 || x >= 1) return 0;
+  let i = 0;
+  while (i < P.length - 2 && P[i + 1][0] < x) i++;
+  const [x0, y0] = P[i], [x1, y1] = P[i + 1];
+  const t = smoothstep(clamp((x - x0) / (x1 - x0), 0, 1));
+  return lerp(y0, y1, t);
+}
+function buildEverest(b) {
+  const p = b.parts;
+  const u = (EVEREST.lon + 180) / 360, v = (90 - EVEREST.lat) / 180;
+  const ph = u * TAU, th = v * Math.PI;
+  // three.js lays a sphere out as x = -cos(phi)sin(theta), y = cos(theta), z = sin(phi)sin(theta)
+  const n = new THREE.Vector3(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th));
+  const east = new THREE.Vector3(Math.sin(ph), 0, Math.cos(ph)).normalize();
+  const north = new THREE.Vector3().crossVectors(n, east).normalize();
+  const H = reliefOf(b.type) * 0.85;          // summit height over the ground around it, in Earth radii
+  const A = H * 1.25;                          // half the length of the ridge, as an angle
+  const N = 140;
+  const noise = fbm3(8849, 9, 4);
+  const pos = [], col = [], idx = [], hs = [];
+  const d = new THREE.Vector3();
+  const ROCK = [0.40, 0.41, 0.44], ROCK2 = [0.30, 0.29, 0.30], SNOW = [2.1, 2.15, 2.25];
+  const PLATEAU = [0.62, 0.58, 0.42];    // the dry brown-gold of the Tibetan plateau, as Earth's map paints it   // (over 1: snow is the brightest thing in sunlight)
+  for (let j = 0; j <= N; j++) {
+    for (let i = 0; i <= N; i++) {
+      const x = i / N * 2 - 1, y = j / N * 2 - 1;
+      // the ridge, falling away north and south; the faces are steep near the top
+      const P = everestProfile(x);
+      const wide = 0.55 + 0.35 * P;                    // a broad massif, not a wall
+      const across = Math.exp(-Math.pow(Math.abs(y) / wide, 1.3));
+      d.copy(n).addScaledVector(east, x * A).addScaledVector(north, y * A).normalize();
+      // jagged: gullies and buttresses cut into the faces, more of them up high
+      // (only on the high ground: on its low slopes the gullies came out as dark slivers)
+      const rough = (noise(d.x * 28, d.y * 28, d.z * 28) - 0.5) * 0.16 * Math.sqrt(P * across) * smoothstep(clamp((P * across - 0.25) / 0.35, 0, 1));
+      let h = Math.max(0, P * across + rough);
+      hs.push(h);
+      const g = surfRadiusAt(b, d);
+      // its foot sinks just under the ground around it, so there is no seam
+      // (one smooth slope from just under the ground up to the summit: no step at its foot)
+      const r = g + (h * 1.12 - 0.12) * H;
+      pos.push(d.x * r, d.y * r, d.z * r);
+      // snow over the top of the summit and on the tip of the east peak
+      const snowLine = x > 0.6 ? 0.35 : 0.58;
+      const snow = smoothstep(clamp((h - snowLine) / 0.06, 0, 1));
+      const rk = noise(d.x * 90, d.y * 90, d.z * 90);
+      // its foothills take on the colour of the high plateau they rise out of, so they meet it with no seam
+      const foot = 1 - smoothstep(clamp((h - 0.13) / 0.22, 0, 1));
+      const c = [0, 1, 2].map(k => lerp(lerp(lerp(ROCK2[k], ROCK[k], rk), PLATEAU[k], foot), SNOW[k], snow));
+      col.push(c[0], c[1], c[2]);
+    }
+  }
+  // only where it stands up out of the ground: the flat skirt round it would
+  // only flicker against the land it lies on
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const a = j * (N + 1) + i, bb = a + 1, c = a + N + 1, dd = c + 1;
+    if (Math.max(hs[a], hs[bb], hs[c], hs[dd]) < 0.13) continue;
+    idx.push(a, c, bb, bb, c, dd);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }));
+  mesh.name = 'Mount Everest';
+  p.surf.add(mesh);                             // turns with the Earth
+  p.everest = mesh;
+}
+/** Kept on the Earth's ground (rebuilt if the ground is), and gone once a magma ocean has melted it. */
+function updateEverest(b, tiny) {
+  const p = b.parts;
+  if (b.type !== 'sol_earth' || !p || !p.surf || b.surfKey || reliefOf(b.type) <= 1e-6) return;
+  const gone = b.resurfaced || b.magmaOcean;
+  if (p.everest && p.everest.parent !== p.surf) { p.everest.geometry.dispose(); p.everest.material.dispose(); p.everest = null; }
+  if (!p.everest && !gone && !tiny) buildEverest(b);
+  if (p.everest) p.everest.visible = !gone && !tiny;
+}
+
 /**
  * A world with its landscape pushed into the mesh. Cached per type, variant and
  * relief setting — a hundred identical moons share one geometry, so this is
@@ -14304,6 +14402,7 @@ function groundFloor(b, dir) {
   _gRay.near = 0; _gRay.far = r * 3;
   const targets = [p.surf];
   if (p.sea && p.sea.visible !== false) targets.push(p.sea);
+  if (p.everest && p.everest.visible) targets.push(p.everest);   // stand on Everest, not inside it
   const hit = _gRay.intersectObjects(targets, false)[0];
   return hit ? r * 3 - hit.distance : r;
 }
@@ -14610,6 +14709,7 @@ function applyLanded(realDt) {
   land.ray.near = 0; land.ray.far = r * 3;
   const targets = [surf];
   if (b.parts.sea && b.parts.sea.visible !== false) targets.push(b.parts.sea);
+  if (b.parts.everest && b.parts.everest.visible) targets.push(b.parts.everest);
   const hit = land.ray.intersectObjects(targets, false)[0];
   const ground = hit ? r * 3 - hit.distance : r * groundAt(b, land.n);
 
@@ -15260,6 +15360,7 @@ function updateVisuals(realDt, simDt) {
     if (!tiny && b.surfKey) realise(b.surfKey);
     if (!tiny && b.cloudKey) realise(b.cloudKey);
     if (p.city || (settings.movie && !tiny)) updateCities(b, px);
+    if (b.type === 'sol_earth') updateEverest(b, tiny);
     if (p.surf) p.surf.visible = !tiny;
     if (p.cloud) p.cloud.visible = !tiny && px > 5;
     if (p.atmo) p.atmo.visible = !tiny && px > 4 && !!atmoOf(b);
