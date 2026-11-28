@@ -2566,9 +2566,11 @@ function tailTexture(size) {
   const cv = newCanvas(size, size);
   const ctx = cv.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, size, 0);
-  g.addColorStop(0, 'rgba(255,255,255,0.85)');
-  g.addColorStop(0.18, 'rgba(210,235,255,0.42)');
-  g.addColorStop(1, 'rgba(160,210,255,0)');
+  // the same reddish-orange glowing gas as a meteor's trail
+  g.addColorStop(0, 'rgba(255,236,200,0.9)');
+  g.addColorStop(0.15, 'rgba(255,150,80,0.5)');
+  g.addColorStop(0.6, 'rgba(230,90,40,0.2)');
+  g.addColorStop(1, 'rgba(200,60,30,0)');
   ctx.fillStyle = g;
   // feather the edges across the short axis so it reads as a plume
   for (let y = 0; y < size; y++) {
@@ -9583,7 +9585,7 @@ function buildWorld(b, def, grp) {
     tail.frustumCulled = false;
     scene.add(tail);                    // world-space, oriented each frame
     b.parts.tail = tail;
-    const coma = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX_GLOW, color: new THREE.Color(0x9fd8ff), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+    const coma = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX_GLOW, color: new THREE.Color(0xffa060), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
     grp.add(coma);
     b.parts.coma = coma;
   }
@@ -15597,6 +15599,81 @@ function nearestStar(b) {
   return best;
 }
 
+/* -------------------------------------------------- burning up in the air */
+/*
+ * A small thing falling through a world's air at many kilometres a second
+ * squeezes the air in front of it so hard that it glows: it streams a trail
+ * of reddish-orange glowing gas, and anything smaller than about a hundred
+ * metres across is burned away entirely high in the sky (a shooting star).
+ * Bigger ones glow and lose some of themselves, and come down anyway.
+ * Comets stream the same glowing gas down their tails (see the comet tail).
+ */
+// (bright: a soft cloud puff is drawn at a quarter strength, see CLOUD_DIM, and many overlap)
+const ENTRY_WARM = [3.4, 1.7, 0.75], ENTRY_HEAD = [3.6, 2.9, 1.9];
+/** Puffs of glowing gas at `at`, drifting at `vel`, fading in `life` days of game time. */
+function trailPuffs(at, vel, n, jitter, size, life) {
+  n = Math.min(n, parts.free.length - 3000);
+  for (let i = 0; i < n; i++) {
+    const k = parts.free.pop(), k3 = k * 3;
+    parts.pos[k3] = at.x + rnd(-1, 1) * jitter; parts.pos[k3 + 1] = at.y + rnd(-1, 1) * jitter; parts.pos[k3 + 2] = at.z + rnd(-1, 1) * jitter;
+    parts.vel[k3] = vel.x; parts.vel[k3 + 1] = vel.y; parts.vel[k3 + 2] = vel.z;
+    parts.bsize[k] = 3; parts.size[k] = 3;
+    parts.wr[k] = size * rnd(0.6, 1.4);         // a soft cloud as wide as it really is
+    parts.m[k] = 0;
+    parts.hot[k] = 1;
+    parts.crate[k] = 1 / Math.max(life, 1e-15);
+    parts.src[k] = -1; parts.vap[k] = 1; parts.gone[k] = 0; parts.keep[k] = 0;
+    const w = Math.random() < 0.25 ? ENTRY_HEAD : ENTRY_WARM;
+    parts.warm[k3] = w[0]; parts.warm[k3 + 1] = w[1]; parts.warm[k3 + 2] = w[2];
+    // cooling to nothing: it glows, reddens and is gone
+    parts.cool[k3] = 0; parts.cool[k3 + 1] = 0; parts.cool[k3 + 2] = 0;
+    parts.col[k3] = w[0]; parts.col[k3 + 1] = w[1]; parts.col[k3 + 2] = w[2];
+    parts.on[k] = 1;
+    parts.live++;
+  }
+  if (n > 0) parts.dirty = true;
+}
+const BURN_UP_R = 5e-8;            // Gm: things under 100 m across burn up completely
+let entryToast = 0;
+function updateEntry(fxDt) {
+  if (!(fxDt > 0)) return;
+  const bs = sim.bodies;
+  let gone = null;
+  for (const H of bs) {
+    if (!H.alive || H.kind !== 'body' || TYPES[H.type].star || !H.parts || !H.parts.atmo || !H.parts.atmo.visible) continue;
+    const Rg = visRadius(H), top = H.parts.atmo.scale.x;
+    if (!(top > Rg)) continue;
+    for (const s of bs) {
+      if (s === H || !s.alive || s.kind !== 'body' || s.sink || TYPES[s.type].star || !(s.m < H.m * 0.01)) continue;
+      const d = s.p.distanceTo(H.p);
+      if (d > top || d < Rg) continue;
+      const vrel = s.v.clone().sub(H.v);
+      if (vrel.lengthSq() <= 0) continue;
+      const depth = (top - d) / (top - Rg);
+      // the trail: left hanging in the air behind it, a few seconds of glow
+      const life = 4 * Math.max(sim.rate, 1e-12);
+      // fat soft puffs that run together into one glowing plume, swelling as it goes deeper
+      const size = Math.max(visRadius(s) * 6, (top - Rg) * (0.06 + 0.08 * depth));
+      trailPuffs(s.p, H.v.clone().addScaledVector(vrel, 0.04), Math.ceil(fxDt * 150), size * 0.25, size, life);
+      s.glowPulse = 1;
+      if (s.r < BURN_UP_R) {
+        if (depth > 0.5) (gone || (gone = [])).push([s, H]);
+      } else {
+        s.m *= Math.max(0.5, 1 - 0.02 * fxDt);               // ablating as it falls
+      }
+    }
+  }
+  if (gone) {
+    for (const [s, H] of gone) {
+      if (!s.alive) continue;
+      fx.flash(s.p, visRadius(s) * 8 + (H.parts.atmo.scale.x - visRadius(H)) * 0.05, [255, 170, 90], 0.5);
+      if (performance.now() - entryToast > 4000) { entryToast = performance.now(); toast(s.name + ' burned up in ' + H.name + '’s atmosphere'); }
+      removeBody(s);
+    }
+    compact();
+  }
+}
+
 function updateVisuals(realDt, simDt) {
   /* The impact effects — a world sinking into another, flashes, the swirl of a
      birth — run on the wall clock, so they stay watchable at any time rate. But
@@ -15604,6 +15681,7 @@ function updateVisuals(realDt, simDt) {
      with everything else, and frozen while time is paused. */
   const fxDt = sim.running ? realDt * slowmoScale() : 0;
   GAS_T.value += fxDt;              // gas giants' clouds swirl while the game runs
+  updateEntry(fxDt);                // meteors burning up in the air
   // Worlds part-way inside one another. First, because finishing one removes a body.
   updateEngulf(sim.running ? simDt : 0);     // collisions on the game clock: their real length
   updateTsunamis(fxDt);
@@ -15980,6 +16058,11 @@ function updateVisuals(realDt, simDt) {
         p.tail.matrixAutoUpdate = false;
         p.tail.matrix.copy(_basis);
         p.tail.matrixWorldNeedsUpdate = true;
+        // puffs of glowing gas boiling off it and streaming away down the tail
+        if (fxDt > 0) {
+          const life = 3 * Math.max(sim.rate, 1e-12);                  // three seconds on screen, in days
+          trailPuffs(b.p, b.v.clone().addScaledVector(_tmpA, len / life), Math.ceil(fxDt * 30), r * 1.5 + len * 0.002, len * 0.05, life);
+        }
       }
     }
   }
