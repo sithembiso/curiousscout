@@ -2026,8 +2026,9 @@ const SURFACE = {
       c = mix(c, [255, 255, 255], (fine(u, v) - 0.5) * 0.06);
       return c;
     });
-    storms(ctx, W, H, rng, o.storms != null ? o.storms : 2, o.stormPal || [[176, 150, 128], [214, 208, 192], [140, 116, 98]], 0.45);
-    if (o.vortices) for (const v of o.vortices) vortex(ctx, W, H, v);
+    const sc = o.stormCtx || ctx;          // (storms on their own layer above the clouds: see stormLayer)
+    storms(sc, W, H, rng, o.storms != null ? o.storms : 2, o.stormPal || [[176, 150, 128], [214, 208, 192], [140, 116, 98]], 0.45);
+    if (o.vortices) for (const v of o.vortices) vortex(sc, W, H, v);
     if (o.polar) polarCyclones(ctx, W, H, o.polar);
   },
 
@@ -2051,8 +2052,10 @@ const SURFACE = {
       c = mix(c, [240, 250, 253], Math.pow(st, 1.2) * 0.9 * polar * (o.streaks != null ? o.streaks : 1));
       return c;
     });
-    storms(ctx, W, H, rng, o.darkSpots != null ? o.darkSpots : 1, [[24, 48, 96], [30, 60, 110]], 0.8);
-    if (o.vortices) for (const v of o.vortices) vortex(ctx, W, H, v);
+    // (storms on their own layer above the clouds, when there is one: see stormLayer)
+    const sc = o.stormCtx || ctx;
+    storms(sc, W, H, rng, o.darkSpots != null ? o.darkSpots : 1, [[24, 48, 96], [30, 60, 110]], 0.8);
+    if (o.vortices) for (const v of o.vortices) vortex(sc, W, H, v);
   },
 
   /**
@@ -8636,7 +8639,10 @@ function surfaceTexture(type, seed, later) {
     const cv = newCanvas(W, H);
     const rng = mulberry32(hashStr(key));
     const opts = Object.assign({ temp: def.temp, spots: def.spots }, def.opts || {});
+    const layer = GASSY_SURF.has(def.surf) ? newCanvas(W, H) : null;
+    if (layer) opts.stormCtx = layer.getContext('2d');
     const hgt = onSphere(() => SURFACE[def.surf](cv.getContext('2d'), W, H, rng, opts));
+    if (layer) { const st = stormTexture(key); st.image = layer; st.needsUpdate = true; }
     // A painter may hand back the height field it shaded from, so the same
     // relief can also be pushed into the mesh. See reliefGeometry().
     if (hgt) heightCache.set(key, { W: W, H: H, d: hgt });
@@ -9205,6 +9211,33 @@ function surfRadiusAt(b, dir) {
  * the wall clock, slowed and stopped with the game.
  */
 const GAS_T = { value: 0 };
+/*
+ * A gas giant's storms are not painted into its clouds: they are a layer of
+ * their own just above them, turning round the planet in one piece, so a
+ * storm is carried whole however the bands beneath it slide past each other
+ * (painted into the bands, one sitting across a border was cut in two).
+ */
+const stormTexes = new Map();
+function stormTexture(key) {
+  if (!stormTexes.has(key)) {
+    const t = new THREE.CanvasTexture(newCanvas(2, 2));
+    t.encoding = THREE.sRGBEncoding;
+    t.wrapS = THREE.RepeatWrapping;
+    stormTexes.set(key, t);
+  }
+  return stormTexes.get(key);
+}
+function stormLayer(b, grp) {
+  const tex = stormTexture(b.type + ':' + (b.seed % 3));
+  const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.9, metalness: 0 });
+  mat.userData.shared = false;
+  const m = new THREE.Mesh(SPHERE_MID || SPHERE, mat);
+  m.renderOrder = 1;
+  grp.add(m);
+  b.parts.storm = m;
+  // each world's storms drift round at their own pace, east or west
+  b.stormDrift = (mulberry32(b.seed ^ 0x5157)() - 0.5) * 0.03;
+}
 function swirlGas(mat, b) {
   const seed = (b.seed % 1000) / 1000;
   mat.onBeforeCompile = (sh) => {
@@ -9503,6 +9536,7 @@ function buildWorld(b, def, grp) {
   const surf = new THREE.Mesh(geo, mat);
   grp.add(surf);
   b.parts.surf = surf;
+  if (GASSY_SURF.has(def.surf) && !photo && !def.star) stormLayer(b, grp);
 
   if (photo) {
     /* A translucent shell standing off the photosphere. Being additive it
@@ -13428,6 +13462,7 @@ function scaleVisual(b) {
   // it, floods most of what would otherwise be a big black ball.
   if (p.surf) p.surf.scale.setScalar(b.kind === 'bh' && p.disk ? r * HOLE_SHADOW : r);
   if (p.sea) p.sea.scale.setScalar(r * seaRadius(b));
+  if (p.storm) p.storm.scale.setScalar(r * 1.003);       // just above the clouds
   if (p.cloud) p.cloud.scale.setScalar(r * (1.018 + lift));
   // (a deep, plainly visible shell of air: a thin one read as a faint outline, not as sky)
   if (p.atmo) {
@@ -13489,6 +13524,7 @@ function cacheHasTexture(t) {
   // tearing one body down must never free them.
   if (t === TEX_GLOW || t === TEX_HALO || t === TEX_TAIL || t === TEX_PHOTON || t === TEX_PUFF) return true;
   for (const v of texCache.values()) if (v === t) return true;
+  for (const v of stormTexes.values()) if (v === t) return true;   // a storm layer is shared too
   return false;
 }
 
@@ -15822,6 +15858,7 @@ function updateVisuals(realDt, simDt) {
     }
 
     if (p.surf && !tiny) p.surf.rotation.y = b.rot;
+    if (p.storm) { p.storm.visible = !tiny; if (!tiny) p.storm.rotation.y = b.rot + GAS_T.value * (b.stormDrift || 0); }
     if (p.cloud) p.cloud.rotation.y = b.rot * 1.12;
     /* Standing on the ground you are INSIDE the cloud shell, looking up at its
        underside — which is the side a sphere normally doesn't draw. So while
