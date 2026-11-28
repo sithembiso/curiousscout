@@ -9213,34 +9213,46 @@ function swirlGas(mat, b) {
     const warp = `
       uniform float uGasT;
       uniform float uGasSeed;
-      vec2 gasUv(vec2 uv) {
+      // the swirl (eddies) at a point, the same whichever band's motion is applied
+      vec2 gasEddy(vec2 uv, float fb) {
         float t = uGasT, v = uv.y, ph = uGasSeed * 6.2831;
-        /* The jets: each band moves round as one solid strip at its own speed
-           (neighbours in opposite directions), changing speed only in a thin
-           border with the next band. A speed that changed smoothly with
-           latitude sheared everything a little more every second, and pulled
-           the storms out into ribbons; a storm inside a band now rides it whole. */
-        float bv = v * 9.0 + uGasSeed * 3.0;
-        float id = floor(bv), fb = fract(bv);
-        float s0 = (fract(sin(id * 12.9898 + uGasSeed * 78.233) * 43758.5453) - 0.5) * 0.016;
-        float s1 = (fract(sin((id + 1.0) * 12.9898 + uGasSeed * 78.233) * 43758.5453) - 0.5) * 0.016;
-        float jet = mix(s0, s1, smoothstep(0.9, 1.0, fb));
-        uv.x += jet * t;
-        // eddies along the band edges: the cloud is carried round little turning vortices
         float sx = uv.x * 6.2831 * 4.0, sy = v * 3.14159 * 22.0;
         vec2 e = vec2(sin(sy + t * 0.9 + sin(sx + ph) * 1.6), cos(sx * 1.5 + t * 0.6 + sin(sy * 0.7) * 1.3));
         vec2 e2 = vec2(sin(sy * 2.3 - t * 1.4 + cos(sx * 2.1) * 1.2), cos(sx * 3.1 - t * 1.1 + sin(sy * 1.9 + ph)));
         float edge = smoothstep(0.75, 1.0, abs(fb * 2.0 - 1.0));   // strongest where bands meet
-        uv += (e * 0.0045 + e2 * 0.0018) * (0.35 + 0.65 * edge) * vec2(1.0, 0.6);
-        uv.y = clamp(uv.y, 0.002, 0.998);
-        return uv;
+        return (e * 0.0045 + e2 * 0.0018) * (0.35 + 0.65 * edge) * vec2(1.0, 0.6);
+      }
+      float gasSpeed(float id) {
+        return (fract(sin(id * 12.9898 + uGasSeed * 78.233) * 43758.5453) - 0.5) * 0.016;
+      }
+      /* The jets: each band moves round as one solid strip at its own speed.
+         Where two bands meet, their two motions are not mixed into one (that
+         shears the border a little more every second, until it is a thin
+         bright streak); instead the colours of the two are blended across
+         the border, so nothing is ever drawn out, however long it runs. */
+      vec4 gasTex(sampler2D tex, vec2 uv) {
+        float bv = uv.y * 9.0 + uGasSeed * 3.0;
+        float id = floor(bv), fb = fract(bv);
+        vec2 e = gasEddy(uv, fb);
+        vec2 a = uv + e + vec2(mod(gasSpeed(id) * uGasT, 1.0), 0.0);
+        vec2 b = uv + e + vec2(mod(gasSpeed(id + 1.0) * uGasT, 1.0), 0.0);
+        a.y = clamp(a.y, 0.002, 0.998); b.y = clamp(b.y, 0.002, 0.998);
+        float w = smoothstep(0.86, 1.0, fb);
+        // the texture's blur level from the unshifted map, or the jump between
+        // two bands' offsets reads as a line of the blurriest level along each border
+      #if __VERSION__ >= 300
+        vec2 gx = dFdx(uv), gy = dFdy(uv);
+        return mix(textureGrad(tex, a, gx, gy), textureGrad(tex, b, gx, gy), w);
+      #else
+        return mix(texture2D(tex, a), texture2D(tex, b), w);
+      #endif
       }`;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + warp)
       .replace('#include <map_fragment>',
-        'vec4 texelColor = texture2D( map, gasUv(vUv) );\ntexelColor = mapTexelToLinear( texelColor );\ndiffuseColor *= texelColor;')
+        'vec4 texelColor = gasTex( map, vUv );\ntexelColor = mapTexelToLinear( texelColor );\ndiffuseColor *= texelColor;')
       .replace('#include <emissivemap_fragment>',
-        'vec4 emissiveColor = texture2D( emissiveMap, gasUv(vUv) );\nemissiveColor.rgb = emissiveMapTexelToLinear( emissiveColor ).rgb;\ntotalEmissiveRadiance *= emissiveColor.rgb;');
+        'vec4 emissiveColor = gasTex( emissiveMap, vUv );\nemissiveColor.rgb = emissiveMapTexelToLinear( emissiveColor ).rgb;\ntotalEmissiveRadiance *= emissiveColor.rgb;');
   };
   mat.customProgramCacheKey = () => 'gasSwirl';
   // the bands run right round, so the map must wrap at its seam (it is a power of two wide)
