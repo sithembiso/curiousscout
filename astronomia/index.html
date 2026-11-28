@@ -2872,6 +2872,12 @@ const TYPES = {
     craft: true, spin: 0.07,
     blurb: 'A spacecraft of our own: solar panels, a gold-foil body and a dish to talk home with. Click next to a planet or moon and it goes straight into orbit round it.'
   },
+  iss: {
+    // 420 tonnes and 109 metres across its truss; drawn far bigger, like the satellite
+    label: 'ISS', group: 'PLANETS', pname: 'ISS', mass: 420000 / KG_PER_ME, rad: 0.012,
+    craft: true, iss: true, spin: 0.0639,          // it turns once an orbit, to keep facing the Earth
+    blurb: 'The International Space Station: the biggest thing people have ever built in space, as wide as a football pitch, with people living aboard since the year 2000. It goes round the Earth every 92 minutes, 400 km up. Click next to a planet and it goes straight into orbit.'
+  },
 
   /* ---- moons & debris --------------------------------------------------- */
   moon: {
@@ -3318,7 +3324,7 @@ const SWATCH = {
   wolf_rayet: '#24ccc4', white_dwarf: '#ffffff', neutron_star: '#ffffff', brown_dwarf: '#de2034',
   terrestrial: '#4d96ff', super_earth: '#5aa870', ocean_world: '#2bb4d6', desert_world: '#c98a52',
   ice_world: '#dbeaf7', lava_world: '#ff6a2a', gas_giant: '#d9b183', ice_giant: '#5aa8de',
-  ringed_giant: '#e8d3a0', satellite: '#cfd8e6',
+  ringed_giant: '#e8d3a0', satellite: '#cfd8e6', iss: '#e6c48a',
   moon: '#b0aca6', dwarf_planet: '#cfe0ea', asteroid: '#7d746c', comet: '#9fd8ff',
   gas_clump: '#ff9a4a', plasma: '#cfe8ff',
   black_hole: '#b388ff', smbh: '#ff6fd8', white_hole: '#fff3b0', rogue_planet: '#54627e',
@@ -9236,6 +9242,7 @@ function buildVisual(b) {
   else if (b.kind === 'wh') buildWhiteHole(b, grp);
   else if (b.kind === 'gal') buildGalaxy(b, grp);
   else if (b.kind === 'gas') buildClump(b, grp);
+  else if (def.iss) buildISS(b, grp);
   else if (def.craft) buildCraft(b, grp);
   else buildWorld(b, def, grp);
 
@@ -9345,6 +9352,70 @@ function buildCraft(b, grp) {
   craft.add(mast);
   grp.add(craft);
   b.parts.surf = craft;
+}
+
+/** Amber solar cells, as the ISS's big arrays look in sunlight. */
+function amberCellTexture() {
+  const cv = newCanvas(64, 256), ctx = cv.getContext('2d');
+  ctx.fillStyle = '#7a5a2a'; ctx.fillRect(0, 0, 64, 256);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 4; x++) {
+    const g = ctx.createLinearGradient(0, y * 8, 0, y * 8 + 8);
+    g.addColorStop(0, '#d9953a'); g.addColorStop(1, '#a86a24');
+    ctx.fillStyle = g; ctx.fillRect(x * 16 + 1, y * 8 + 1, 14, 6);
+  }
+  return cv;
+}
+/**
+ * The International Space Station, laid out as the real one is: a long
+ * girder (the truss) with eight great amber solar wings in four pairs, two at
+ * each end; the white pressurised modules where the crew live strung across
+ * its middle; and white radiator panels folded down off the truss.
+ */
+function buildISS(b, grp) {
+  const k = getCraftKit();
+  const shared = (m) => { m.userData.shared = true; return m; };
+  if (!k.issWing) {
+    k.issWing = new THREE.BoxGeometry(0.34, 0.01, 1.5);
+    k.issTruss = new THREE.BoxGeometry(4.2, 0.12, 0.12);
+    k.issMod = new THREE.CylinderGeometry(0.11, 0.11, 1, 14);
+    k.issRad = new THREE.BoxGeometry(0.55, 0.01, 0.26);
+    k.amber = shared(new THREE.MeshStandardMaterial({ map: cachedTexture('ambercells', amberCellTexture),
+      metalness: 0.4, roughness: 0.4, emissive: new THREE.Color(0x1a0e02), side: THREE.DoubleSide }));
+  }
+  const iss = new THREE.Group();
+  iss.add(new THREE.Mesh(k.issTruss, k.metal));
+  // the solar wings: a pair at each of four points along the truss, each wing two blankets either side of it
+  for (const x of [-1.95, -1.5, 1.5, 1.95]) {
+    for (const zs of [-1, 1]) {
+      const w = new THREE.Mesh(k.issWing, k.amber);
+      w.position.set(x, 0, zs * 0.85);
+      iss.add(w);
+    }
+    const mast = new THREE.Mesh(k.mast, k.metal);
+    mast.rotation.x = Math.PI / 2; mast.scale.set(1, 10, 1); mast.position.set(x, 0, 0);
+    iss.add(mast);
+  }
+  // the crew's modules, across the middle of the truss and below it
+  const mod = (len, x, y, z, along) => {
+    const m = new THREE.Mesh(k.issMod, k.white);
+    m.scale.set(1, len, 1);
+    if (along === 'z') m.rotation.x = Math.PI / 2; else if (along === 'x') m.rotation.z = Math.PI / 2;
+    m.position.set(x, y, z);
+    iss.add(m);
+  };
+  mod(1.6, 0, -0.2, 0.1, 'z');          // the long run from the Russian end to the American labs
+  mod(0.5, 0.25, -0.2, 0.65, 'x');      // the Japanese and European labs, out to the sides
+  mod(0.5, -0.25, -0.2, 0.65, 'x');
+  mod(0.4, 0, -0.42, -0.45, 'y');       // a docked spaceship
+  // the white radiators, hanging off the truss
+  for (const x of [-0.75, 0.75]) {
+    const r = new THREE.Mesh(k.issRad, k.white);
+    r.position.set(x, -0.25, 0); r.rotation.x = Math.PI / 2;
+    iss.add(r);
+  }
+  iss.scale.setScalar(0.85);
+  grp.add(iss);
+  b.parts.surf = iss;
 }
 
 function buildWorld(b, def, grp) {
