@@ -3035,21 +3035,22 @@ const TYPES = {
   },
   sol_mercury: {
     label: 'Mercury', group: 'SOLAR SYSTEM', pname: 'Mercury', mass: 0.0553, rad: 0.3829,
-    surf: 'rock', spin: 58.646, tilt: 0.0005, opts: { craters: 210, dark: true },
+    // an exosphere so thin it is only a faint grey sheen at the edge, and no sky at all from the ground
+    surf: 'rock', spin: 58.646, tilt: 0.0005, atmo: [175, 175, 182], atmoThick: 1e-14, atmoVis: 0.3, sky: [0, 0, 0], opts: { craters: 210, dark: true },
     blurb: 'The smallest planet and the fastest — a year here lasts 88 days. Baked on one side, freezing on the other, and covered in craters like the Moon.'
   },
   sol_venus: {
     label: 'Venus', group: 'SOLAR SYSTEM', pname: 'Venus', mass: 0.815, rad: 0.9499,
     // 737 K, and none of it from sunlight: without the greenhouse effect of all
     // that carbon dioxide Venus would sit at about 230 K, colder than Earth.
-    surf: 'venus', spin: -243.02, tilt: 3.0955, atmo: [255, 226, 160], clouds: 1, floorT: 737,
+    surf: 'venus', spin: -243.02, tilt: 3.0955, atmo: [255, 150, 45], atmoVis: 1.4, sky: [255, 206, 130], clouds: 1, floorT: 737,
     // a solid sulphuric-acid cloud deck you never see through; from below, a dim orange murk
     cloudStyle: 'venus', cloudUnder: [150, 88, 42], sky: [176, 104, 50],
     blurb: 'Earth\'s evil twin: almost the same size, but wrapped in acid cloud and hot enough to melt lead. It also spins backwards, and slower than it orbits — a day here is longer than its year.'
   },
   sol_earth: {
     label: 'Earth', group: 'SOLAR SYSTEM', pname: 'Earth', mass: 1, rad: 1,
-    surf: 'earth', spin: 0.99727, tilt: 0.4091, atmo: SKY, clouds: 0.95, water: 0.295,
+    surf: 'earth', spin: 0.99727, tilt: 0.4091, atmo: [70, 140, 255], sky: SKY, clouds: 0.95, water: 0.295,
     // drawn finer than any other world (a 2048-wide map on a dense mesh), so
     // its coasts and the edges of its deserts are smooth curves up close
     texW: 2048,
@@ -3062,7 +3063,8 @@ const TYPES = {
   },
   sol_mars: {
     label: 'Mars', group: 'SOLAR SYSTEM', pname: 'Mars', mass: 0.107, rad: 0.5320,
-    surf: 'mars', spin: 1.02595, tilt: 0.4396, atmo: [150, 96, 72], clouds: 0.05,   // a thin, faint dusty air
+    // a thin red haze from orbit; from the ground the butterscotch sky
+    surf: 'mars', spin: 1.02595, tilt: 0.4396, atmo: [235, 88, 50], atmoVis: 0.6, sky: [205, 150, 110], clouds: 0.05,   // a thin, faint dusty air
     blurb: 'The rusty one. It has the tallest volcano and the deepest canyon in the Solar System, and a day almost exactly as long as ours.'
   },
   sol_jupiter: {
@@ -3130,7 +3132,8 @@ const TYPES = {
   },
   sol_pluto: {
     label: 'Pluto', group: 'SOLAR SYSTEM', pname: 'Pluto', mass: 0.00218, rad: 0.1868,
-    surf: 'ice', spin: -6.3872, tilt: 2.1386,
+    // a faint blue haze, as New Horizons saw it backlit
+    surf: 'ice', spin: -6.3872, tilt: 2.1386, atmo: [110, 150, 255], atmoThick: 1e-5, atmoVis: 0.35, sky: [0, 0, 0],
     opts: { pal: [[0, [96, 74, 62]], [0.5, [186, 166, 150]], [1, [238, 230, 214]] ] },
     blurb: 'A dwarf planet since 2006, and still everyone\'s favourite. It has a heart-shaped plain of frozen nitrogen and a moon half its own width.'
   },
@@ -3230,8 +3233,8 @@ const TYPES = {
   sol_titan: {
     label: 'Titan', group: 'MOONS OF THE PLANETS', pname: 'Titan', mass: 0.0225, rad: 0.404,
     // smog so thick the ground is only a hint: orange-tan in the north, teal and
-    // cyan to the south, a blue haze at the limb (as Cassini saw it)
-    surf: 'desert', spin: 15.945, atmo: [96, 140, 235], clouds: 1,
+    // cyan to the south, wrapped in a thick orange haze
+    surf: 'desert', spin: 15.945, atmo: [235, 150, 55], atmoVis: 1.3, clouds: 1,
     cloudStyle: 'titan', cloudUnder: [170, 112, 58], sky: [186, 128, 66],
     opts: { pal: [[0, [48, 36, 26]], [0.5, [92, 70, 46]], [1, [140, 110, 76]]], craters: 4, caps: 0, seas: true },
     // seas and lakes of liquid methane and ethane — the only other place with
@@ -8110,6 +8113,9 @@ function defaultMix(type) {
   if (type === 'sol_venus') return { C: 89, N: 3.2, S: 0.015 };
   if (type === 'sol_mars') return { C: 0.0058, N: 0.00016, Ar: 0.00012, O: 0.00001 };
   if (type === 'sol_titan') return { N: 1.42, C: 0.07, H: 0.004 };
+  // the faintest of exospheres: a few atoms of sodium, potassium and helium; and Pluto's thin nitrogen haze
+  if (type === 'sol_mercury') return { Na: 4e-15, K: 1e-15, He: 2e-15 };
+  if (type === 'sol_pluto') return { N: 1e-5, C: 5e-8 };
   if (def.surf === 'gas' || def.surf === 'puff') return { H: 0.86, He: 0.14 };
   if (def.surf === 'icegiant') return { H: 0.8, He: 0.19, C: 0.015 };
   if (def.surf === 'lava') return { O: 0.35, Na: 0.3, Si: 0.2, S: 0.1, K: 0.05 };
@@ -8146,12 +8152,13 @@ function atmoOf(b) {
     return thick > 0 ? { on: true, col: mixColour(b.atm.mix), thick, mix: b.atm.mix } : null;
   }
   const def = TYPES[b.type];
-  return def.atmo ? { on: true, col: def.atmo, thick: 1, mix: defaultMix(b.type) } : null;
+  // (vis: how plainly the halo shows, for a world whose air is only a faint haze or a thick fog)
+  return def.atmo ? { on: true, col: def.atmo, thick: def.atmoThick != null ? def.atmoThick : 1, mix: defaultMix(b.type), vis: def.atmoVis || 1 } : null;
 }
 /** How tall the glowing shell stands, as a share of the usual. */
-const atmoHeight = (A) => clamp(1 + 0.35 * Math.log10(A.thick), 0.35, 1.8);
+const atmoHeight = (A) => clamp(1 + 0.35 * Math.log10(A.thick), 0.35, 1.8) * (0.5 + 0.5 * (A.vis || 1));
 /** How strongly it glows, as a share of the usual. */
-const atmoGlow = (A) => clamp(1 + 0.4 * Math.log10(A.thick), 0.15, 2);
+const atmoGlow = (A) => clamp(1 + 0.4 * Math.log10(A.thick), 0.15, 2) * (A.vis || 1);
 
 /** Build the glowing shell for a world that has air, if it has none yet. */
 function ensureAtmo(b) {
