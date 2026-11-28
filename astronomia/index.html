@@ -8438,7 +8438,9 @@ const ATMO_FRAG = `
   void main() {
     vec3 V = normalize(-vVP);
     vec3 N = normalize((viewMatrix * vec4(vWN, 0.0)).xyz);
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+    // (a broad haze over the edge of the disc, deepening to a bright band at the limb)
+    float f = 1.0 - max(dot(N, V), 0.0);
+    float rim = pow(f, 1.9) * 0.85 + pow(f, 5.0) * 0.6;
     float lit = max(dot(normalize(vWN), normalize(uLight)), 0.0);
     gl_FragColor = vec4(uColor, rim * (uStrength * (0.16 + 0.84 * lit) + uGlow));
   }`;
@@ -8960,11 +8962,73 @@ function buildMountain(b, M) {
   b.parts.surf.add(mesh);                       // turns with the Earth
   return mesh;
 }
+/*
+ * The Earth's ground, given the same treatment as its mountains: a bump map
+ * so that sunlight picks out every range and hill and the grain of the land,
+ * and its forests drawn as forests, a dark mottled canopy, rather than a flat
+ * green wash. Read off the painted map itself (what is green is forest, what
+ * is high is mountain), done once when the Earth is first painted.
+ */
+function enhanceEarth(b) {
+  const p = b.parts, mat = p.surf.material, img = mat.map && mat.map.image;
+  if (!img || !img.getContext || mat.userData.enhanced) return;
+  mat.userData.enhanced = true;
+  const W = img.width, H = img.height, ctx = img.getContext('2d');
+  const id = ctx.getImageData(0, 0, W, H), d = id.data;
+  const field = heightCache.get(b.type + ':' + (b.seed % 3));
+  // cheap value noise from a small random table, at a few scales
+  const T = 256, tab = new Float32Array(T * T), rng = mulberry32(4242);
+  for (let i = 0; i < T * T; i++) tab[i] = rng();
+  const vn = (x, y) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const a = tab[((y0 & 255) << 8) | (x0 & 255)], bb = tab[((y0 & 255) << 8) | ((x0 + 1) & 255)];
+    const c = tab[(((y0 + 1) & 255) << 8) | (x0 & 255)], e = tab[(((y0 + 1) & 255) << 8) | ((x0 + 1) & 255)];
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    return (a + (bb - a) * sx) + ((c + (e - c) * sx) - (a + (bb - a) * sx)) * sy;
+  };
+  const bump = newCanvas(W, H), bctx = bump.getContext('2d'), bd = bctx.createImageData(W, H), bp = bd.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      const r = d[i], g = d[i + 1], bl = d[i + 2];
+      // the height painted into the map (mountains, plateaus, the coasts)
+      // (sampled smoothly: read square by square, the map's cells showed up as steps)
+      let h = 0.5;
+      if (field) {
+        const fx = (x + 0.5) * field.W / W - 0.5, fy = (y + 0.5) * field.H / H - 0.5;
+        const x0 = Math.floor(fx), y0 = clamp(Math.floor(fy), 0, field.H - 2), tx = fx - x0, ty = clamp(fy - y0, 0, 1);
+        const at = (xx, yy) => field.d[yy * field.W + ((xx % field.W) + field.W) % field.W];
+        h = lerp(lerp(at(x0, y0), at(x0 + 1, y0), tx), lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx), ty);
+      }
+      const n1 = vn(x / 7, y / 7), n2 = vn(x / 3.5, y / 3.5), n3 = vn(x / 20, y / 20);
+      // forest: green land, darkened into a mottled canopy of tree crowns and clearings
+      const green = clamp((g - Math.max(r, bl)) / 30, 0, 1) * (g > 50 ? 1 : 0);
+      if (green > 0) {
+        const canopy = 0.74 + 0.30 * n1 + 0.10 * (n2 - 0.5);
+        const k = lerp(1, canopy, Math.min(green * 1.2, 1));
+        d[i] = r * k * 0.92; d[i + 1] = g * k; d[i + 2] = bl * k * 0.9;
+      }
+      // land gets grain everywhere, forests their crowns, high ground its ridges
+      const land = (r + g + bl) > 0 && !(bl > g && bl > r) ? 1 : 0;
+      const ridges = Math.abs(n3 - 0.5) * 2;
+      // (only real mountains raised: the gentler slopes of the height map came out as contour stripes)
+      const mtn = smoothstep(clamp((h - 0.62) / 0.26, 0, 1));
+      const v = 0.45 + land * (0.05 * n1 + 0.06 * green * n2) + mtn * (0.3 + 0.12 * (1 - ridges));
+      const c8 = clamp(v * 255, 0, 255);
+      bp[i] = bp[i + 1] = bp[i + 2] = c8; bp[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(id, 0, 0);
+  mat.map.needsUpdate = true;
+  // (no bump map: stored in 256 steps, its gentle slopes came out as a maze of terraces under the light)
+}
+
 /** Kept on the Earth's ground (rebuilt if the ground is, one a frame so nothing stalls), gone once a magma ocean has melted them. */
 function updateMountains(b, tiny) {
   const p = b.parts;
   if (b.type !== 'sol_earth' || !p || !p.surf || b.surfKey || reliefOf(b.type) <= 1e-6) return;
   const gone = b.resurfaced || b.magmaOcean;
+  if (!tiny && !gone) enhanceEarth(b);
   if (p.peaks && p.peaks.some(m => m && m.parent !== p.surf)) {
     for (const m of p.peaks) if (m) { m.parent && m.parent.remove(m); m.geometry.dispose(); m.material.dispose(); }
     p.peaks = null;
@@ -13190,7 +13254,8 @@ function scaleVisual(b) {
   if (p.surf) p.surf.scale.setScalar(b.kind === 'bh' && p.disk ? r * HOLE_SHADOW : r);
   if (p.sea) p.sea.scale.setScalar(r * seaRadius(b));
   if (p.cloud) p.cloud.scale.setScalar(r * (1.018 + lift));
-  if (p.atmo) p.atmo.scale.setScalar(r * (1 + 0.09 * (atmoOf(b) ? atmoHeight(atmoOf(b)) : 1) + lift));
+  // (a deep, plainly visible shell of air: a thin one read as a faint outline, not as sky)
+  if (p.atmo) p.atmo.scale.setScalar(r * (1 + 0.15 * (atmoOf(b) ? atmoHeight(atmoOf(b)) : 1) + lift));
   if (p.puff) p.puff.scale.setScalar(r);
   // The star's two shells ride just off its photosphere at any size.
   if (p.corona) p.corona.scale.setScalar(r * 1.055);
@@ -15545,7 +15610,7 @@ function updateVisuals(realDt, simDt) {
         const hc = ramp(HEAT_RAMP, h);
         u.uColor.value.setRGB(A.col[0] / 255, A.col[1] / 255, A.col[2] / 255)
           .lerp(_tmpC.setRGB(hc[0] / 255, hc[1] / 255, hc[2] / 255), clamp(h * 1.3, 0, 1));
-        u.uStrength.value = 0.75 * air * atmoGlow(A);
+        u.uStrength.value = 1.15 * air * atmoGlow(A);
         // (dimmed over a magma ocean: a bright halo would bleach the melt under it to beige)
         u.uGlow.value = h * 1.4 * Math.max(air, 0.25) * (1 - 0.8 * smoothstep(clamp((h - 0.3) / 0.3, 0, 1)));
         u.uStrength.value *= 1 - 0.7 * smoothstep(clamp((h - 0.3) / 0.3, 0, 1));
