@@ -8122,6 +8122,19 @@ function updateTemperatures() {
  */
 const ELEMENTS = 'H Hydrogen,He Helium,Li Lithium,Be Beryllium,B Boron,C Carbon,N Nitrogen,O Oxygen,F Fluorine,Ne Neon,Na Sodium,Mg Magnesium,Al Aluminium,Si Silicon,P Phosphorus,S Sulfur,Cl Chlorine,Ar Argon,K Potassium,Ca Calcium,Sc Scandium,Ti Titanium,V Vanadium,Cr Chromium,Mn Manganese,Fe Iron,Co Cobalt,Ni Nickel,Cu Copper,Zn Zinc,Ga Gallium,Ge Germanium,As Arsenic,Se Selenium,Br Bromine,Kr Krypton,Rb Rubidium,Sr Strontium,Y Yttrium,Zr Zirconium,Nb Niobium,Mo Molybdenum,Tc Technetium,Ru Ruthenium,Rh Rhodium,Pd Palladium,Ag Silver,Cd Cadmium,In Indium,Sn Tin,Sb Antimony,Te Tellurium,I Iodine,Xe Xenon,Cs Caesium,Ba Barium,La Lanthanum,Ce Cerium,Pr Praseodymium,Nd Neodymium,Pm Promethium,Sm Samarium,Eu Europium,Gd Gadolinium,Tb Terbium,Dy Dysprosium,Ho Holmium,Er Erbium,Tm Thulium,Yb Ytterbium,Lu Lutetium,Hf Hafnium,Ta Tantalum,W Tungsten,Re Rhenium,Os Osmium,Ir Iridium,Pt Platinum,Au Gold,Hg Mercury,Tl Thallium,Pb Lead,Bi Bismuth,Po Polonium,At Astatine,Rn Radon,Fr Francium,Ra Radium,Ac Actinium,Th Thorium,Pa Protactinium,U Uranium,Np Neptunium,Pu Plutonium,Am Americium,Cm Curium,Bk Berkelium,Cf Californium,Es Einsteinium,Fm Fermium,Md Mendelevium,No Nobelium,Lr Lawrencium,Rf Rutherfordium,Db Dubnium,Sg Seaborgium,Bh Bohrium,Hs Hassium,Mt Meitnerium,Ds Darmstadtium,Rg Roentgenium,Cn Copernicium,Nh Nihonium,Fl Flerovium,Mc Moscovium,Lv Livermorium,Ts Tennessine,Og Oganesson'.split(',').map((e, i) => { const [sym, name] = e.split(' '); return { z: i + 1, sym, name }; });
 const ELEMENT_OF = Object.fromEntries(ELEMENTS.map(e => [e.sym, e]));
+/* Every element's colour, with its name: the colour it glows in a gas tube or
+   burns in a flame where it has a famous one (sodium's golden yellow,
+   strontium's scarlet, copper's blue-green, potassium's lilac), the colour of
+   the gas itself for the halogens (chlorine yellow-green, bromine red-brown,
+   iodine violet), and otherwise how the pure element looks. Everything past
+   einsteinium has only ever been made a few atoms at a time, so nobody knows
+   its colour. It is the colour an element lends the sky when it is in the air. */
+const EL_COLOUR = Object.fromEntries('H:Pale cream:226,218,200;He:Ivory:236,230,214;Li:Crimson:220,30,60;Be:Steel grey:170,175,180;B:Bright green:90,200,80;C:Peach:255,206,150;N:Sky blue:136,188,255;O:Pale blue:150,200,255;F:Pale yellow:236,248,170;Ne:Red-orange:255,110,80;Na:Golden yellow:255,196,90;Mg:Brilliant white:245,245,250;Al:Silver:200,205,210;Si:Light grey:210,200,190;P:Creamy white:230,230,200;S:Lemon yellow:255,222,100;Cl:Yellow-green:190,240,120;Ar:Lavender grey:200,210,232;K:Lilac:220,160,255;Ca:Brick orange:230,110,50;Sc:Silvery white:215,215,205;Ti:Gunmetal grey:140,145,155;V:Blue-grey:150,160,175;Cr:Chrome:190,200,210;Mn:Pinkish grey:190,165,165;Fe:Rust orange:230,150,100;Co:Cobalt blue:40,80,200;Ni:Pale gold-silver:210,205,180;Cu:Blue-green:60,200,170;Zn:Bluish grey:175,185,200;Ga:Silvery blue:180,195,215;Ge:Grey-white:185,185,180;As:Metallic grey:150,150,150;Se:Brick red:170,40,40;Br:Red-brown:200,90,50;Kr:Smoky white:220,230,255;Rb:Red-violet:180,60,140;Sr:Scarlet:230,20,30;Y:Silver-white:210,210,215;Zr:Grey-white:200,200,195;Nb:Grey-blue:160,170,190;Mo:Silvery grey:175,180,185;Tc:Silver-grey:170,170,175;Ru:Silvery white:205,210,215;Rh:Bright silver:215,215,220;Pd:Silver-white:205,205,200;Ag:Silver:192,192,192;Cd:Blue-white:190,200,220;In:Indigo:75,0,130;Sn:Tin grey:185,185,190;Sb:Blue-grey:165,175,185;Te:Silvery white:195,195,200;I:Violet:170,80,200;Xe:Blue:160,186,255;Cs:Sky blue:110,150,255;Ba:Apple green:150,220,90;La:Silver-white:210,210,205;Ce:Iron grey:160,160,155;Pr:Leaf green:130,190,100;Nd:Lilac-pink:200,150,200;Pm:Glowing green:140,230,200;Sm:Pale yellow:230,220,150;Eu:Pink-red:240,80,110;Gd:Silver-white:205,205,210;Tb:Lime green:120,230,90;Dy:Silver:190,190,195;Ho:Pale yellow:235,225,150;Er:Rose pink:240,150,170;Tm:Grey-white:200,200,200;Yb:Silver:195,195,195;Lu:Silver-white:205,205,205;Hf:Steel grey:165,170,175;Ta:Blue-grey:140,150,170;W:Dark steel:150,155,160;Re:Silver-grey:175,175,180;Os:Blue-grey:120,135,165;Ir:Silver-white:220,220,225;Pt:Platinum:225,225,215;Au:Gold:255,200,60;Hg:Quicksilver:200,210,220;Tl:Bright green:120,220,100;Pb:Dull blue-grey:120,125,140;Bi:Iridescent pink:220,150,200;Po:Blue glow:120,160,255;At:Black:40,40,45;Rn:Salmon red:255,120,120;Fr:Ruby gold:230,150,90;Ra:Pale blue glow:160,210,255;Ac:Blue glow:150,200,255;Th:Silvery olive:180,180,165;Pa:Silver:190,190,190;U:Silver-grey:170,175,175;Np:Silver:180,180,185;Pu:Silvery grey:170,165,165;Am:Silver-white:200,200,205;Cm:Silver:195,195,200;Bk:Silver:190,190,195;Cf:Silver:190,190,190;Es:Blue glow:130,170,255'.split(';').map(r => {
+  const [sym, name, rgb] = r.split(':');
+  return [sym, { name, rgb: rgb.split(',').map(Number) }];
+}));
+for (const e of ELEMENTS) e.colour = EL_COLOUR[e.sym] || { name: 'Unknown, never seen', rgb: [150, 150, 155] };
+const elColour = (sym) => (AIR_EL[sym] && AIR_EL[sym][0]) || (ELEMENT_OF[sym] && ELEMENT_OF[sym].colour.rgb) || [190, 190, 190];
 // [colour it lends the sky, greenhouse strength per atmosphere, poisonous?]
 const AIR_EL = {
   H: [[226, 218, 200], 2], He: [[236, 230, 214], 0], C: [[255, 206, 150], 40], N: [[136, 188, 255], 0],
@@ -8153,7 +8166,7 @@ function mixColour(mix) {
   if (!(t > 0)) return [180, 180, 180];
   let c = [0, 0, 0];
   for (const k in mix) {
-    const col = (AIR_EL[k] && AIR_EL[k][0]) || [190, 190, 190];
+    const col = elColour(k);
     c = [c[0] + col[0] * mix[k] / t, c[1] + col[1] * mix[k] / t, c[2] + col[2] * mix[k] / t];
   }
   return c;
@@ -17376,13 +17389,14 @@ function customiseHTML(b) {
       for (const k of els) {
         const e = ELEMENT_OF[k];
         h += '<div class="an-field an-el"><label><span><span class="an-sym">' + e.sym + '</span> ' + e.name +
-          ' <small>' + e.z + '</small></span><span><span class="an-elv" data-el="' + k + '"></span> ' +
+          ' <small>' + e.z + '</small> <span title="' + e.colour.name + '" style="display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle;background:' +
+          rgbHex(elColour(k)) + '"></span> <small>' + e.colour.name + '</small></span><span><span class="an-elv" data-el="' + k + '"></span> ' +
           '<button class="an-elx" data-el="' + k + '" title="Take ' + e.name + ' out">\u00d7</button></span></label>' +
           '<input type="range" class="an-elr" data-el="' + k + '" min="-5" max="2.3" step="0.01" value="' +
           Math.log10(Math.max(A.mix[k], 1e-5)).toFixed(2) + '"></div>';
       }
       h += '<select id="is-atm-add" class="an-elsel"><option value="">+ Add an element\u2026</option>' +
-        ELEMENTS.filter(e => !(e.sym in A.mix)).map(e => '<option value="' + e.sym + '">' + e.z + '  ' + e.sym + ' \u2014 ' + e.name + '</option>').join('') +
+        ELEMENTS.filter(e => !(e.sym in A.mix)).map(e => '<option value="' + e.sym + '">' + e.z + '  ' + e.sym + ' \u2014 ' + e.name + ' (' + e.colour.name.toLowerCase() + ')</option>').join('') +
         '</select>' +
         '<p class="an-note">The air, element by element, each in Earth atmospheres. The sky\u2019s colour is theirs ' +
         'blended; the thickness is the total. Carbon, sulfur, fluorine and chlorine trap heat (Venus is 89 of carbon, as CO\u2082). ' +
