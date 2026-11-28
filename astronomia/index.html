@@ -8168,7 +8168,7 @@ function ensureAtmo(b) {
     uniforms: {
       uColor: { value: new THREE.Color().fromArray(atmoOf(b).col.map(c => c / 255)) },
       uLight: { value: new THREE.Vector3(1, 0, 0) },
-      uStrength: { value: 0.95 },
+      uStrength: { value: 0.95 }, uInner: { value: 0.87 },
       uGlow: { value: 0 }
     },
     vertexShader: ATMO_VERT, fragmentShader: ATMO_FRAG,
@@ -8444,14 +8444,26 @@ const ATMO_FRAG = `
   uniform vec3 uLight;
   uniform float uStrength;
   uniform float uGlow;      // a sky heated by an impact shines on its own
+  uniform float uInner;     // where the planet's own edge is, as a share of this shell's radius
   varying vec3 vWN;
   varying vec3 vVP;
   void main() {
     vec3 V = normalize(-vVP);
     vec3 N = normalize((viewMatrix * vec4(vWN, 0.0)).xyz);
-    // (a broad haze over the edge of the disc, deepening to a bright band at the limb)
-    float f = 1.0 - max(dot(N, V), 0.0);
-    float rim = pow(f, 1.9) * 0.85 + pow(f, 5.0) * 0.6;
+    /* Translucent, as real air is: how far off the middle this line of sight
+       passes (p, 0 at the centre, 1 at the shell's edge) decides how much air
+       it goes through. Over the disc only a thin veil, thickening towards the
+       planet's edge, where the light grazes through the most air of all; past
+       the edge it thins away smoothly to nothing, never a hard band. */
+    float c = max(dot(N, V), 0.0);
+    float p = sqrt(max(1.0 - c * c, 0.0));
+    float pr = uInner;
+    float rim;
+    if (p < pr) rim = 0.18 + 2.0 * pow(p / pr, 4.0);
+    else {
+      float x = (p - pr) / max(1.0 - pr, 1e-3);
+      rim = 2.2 * exp(-x * 1.8) * (1.0 - x * x);
+    }
     float lit = max(dot(normalize(vWN), normalize(uLight)), 0.0);
     gl_FragColor = vec4(uColor, rim * (uStrength * (0.16 + 0.84 * lit) + uGlow));
   }`;
@@ -9445,7 +9457,7 @@ function buildWorld(b, def, grp) {
       uniforms: {
         uColor: { value: new THREE.Color().fromArray(atmoOf(b).col.map(c => c / 255)) },
         uLight: { value: new THREE.Vector3(1, 0, 0) },
-        uStrength: { value: 0.95 },
+        uStrength: { value: 0.95 }, uInner: { value: 0.87 },
         uGlow: { value: 0 }
       },
       vertexShader: ATMO_VERT, fragmentShader: ATMO_FRAG,
@@ -9534,7 +9546,7 @@ function buildTerraLayer(b, grp) {
     uniforms: {
       uColor: { value: new THREE.Color().fromArray(SKY.map(c => c / 255)) },
       uLight: { value: new THREE.Vector3(1, 0, 0) },
-      uStrength: { value: 0 }
+      uStrength: { value: 0 }, uInner: { value: 0.92 }
     },
     vertexShader: ATMO_VERT, fragmentShader: ATMO_FRAG,
     blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.FrontSide
@@ -13318,7 +13330,11 @@ function scaleVisual(b) {
   if (p.sea) p.sea.scale.setScalar(r * seaRadius(b));
   if (p.cloud) p.cloud.scale.setScalar(r * (1.018 + lift));
   // (a deep, plainly visible shell of air: a thin one read as a faint outline, not as sky)
-  if (p.atmo) p.atmo.scale.setScalar(r * (1 + 0.15 * (atmoOf(b) ? atmoHeight(atmoOf(b)) : 1) + lift));
+  if (p.atmo) {
+    const k = 1 + 0.22 * (atmoOf(b) ? atmoHeight(atmoOf(b)) : 1) + lift;
+    p.atmo.scale.setScalar(r * k);
+    if (p.atmo.material.uniforms && p.atmo.material.uniforms.uInner) p.atmo.material.uniforms.uInner.value = 1 / k;
+  }
   if (p.puff) p.puff.scale.setScalar(r);
   // The star's two shells ride just off its photosphere at any size.
   if (p.corona) p.corona.scale.setScalar(r * 1.055);
