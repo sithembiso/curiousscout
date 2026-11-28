@@ -2047,7 +2047,8 @@ const SURFACE = {
       let c = ramp(pal, clamp(v + w + (band - 0.5) * 0.05, 0, 1));
       const polar = Math.pow(Math.cos(lat), 1.5);                     // 1 at the equator, 0 at a pole
       const st = clamp((streak(u, v) * 0.8 + fine(u, v) * 0.2) * 2.0 - 1.0, 0, 1);
-      c = mix(c, [240, 250, 253], Math.pow(st, 1.2) * 0.9 * polar);
+      // (o.streaks: how much of the pale cloud streaking a world has; Uranus has none to speak of)
+      c = mix(c, [240, 250, 253], Math.pow(st, 1.2) * 0.9 * polar * (o.streaks != null ? o.streaks : 1));
       return c;
     });
     storms(ctx, W, H, rng, o.darkSpots != null ? o.darkSpots : 1, [[24, 48, 96], [30, 60, 110]], 0.8);
@@ -2967,9 +2968,10 @@ const TYPES = {
   },
   planet_nine: {
     label: 'Planet Nine', group: 'HYPOTHETICAL', mass: 6.3, rad: 2.3,
-    surf: 'icegiant', spin: 0.9, atmo: [80, 110, 160],
-    opts: { pal: [[0, [24, 34, 66]], [0.35, [38, 58, 104]], [0.55, [54, 82, 132]], [0.75, [40, 62, 108]], [1, [20, 30, 60]]] },
-    blurb: 'HYPOTHETICAL — a giant hiding far beyond Neptune, hinted at by the tilted orbits of distant ice.'
+    surf: 'icegiant', spin: 0.9, atmo: [112, 92, 170],
+    // dark indigo-purple, smooth, as the player drew Planet X
+    opts: { pal: [[0, [40, 28, 84]], [0.5, [52, 36, 104]], [1, [40, 28, 84]]], streaks: 0, darkSpots: 0 },
+    blurb: 'HYPOTHETICAL — a giant hiding far beyond Neptune, hinted at by the tilted orbits of distant ice. Also called Planet X: a dark, cold, purple world that has never been seen.'
   },
 
   /* ---- discs & galaxies -------------------------------------------------- */
@@ -3109,8 +3111,9 @@ const TYPES = {
   },
   sol_uranus: {
     label: 'Uranus', group: 'SOLAR SYSTEM', pname: 'Uranus', mass: 14.536, rad: 4.007,
-    surf: 'icegiant', spin: -0.71833, atmo: [180, 240, 245],
-    opts: { pal: [[0, [110, 178, 186]], [0.35, [150, 214, 216]], [0.55, [178, 232, 232]], [0.75, [146, 208, 212]], [1, [104, 168, 180]]],
+    surf: 'icegiant', spin: -0.71833, atmo: [110, 226, 204],
+    // teal-green and nearly featureless: no bands, as the player showed it
+    opts: { pal: [[0, [34, 156, 138]], [0.5, [38, 164, 144]], [1, [34, 156, 138]]], streaks: 0,
       // not Neptune's dark spot: Uranus's storms are bright methane-ice clouds,
       // like the one Hubble and Keck watched in 2014
       darkSpots: 0,
@@ -3120,8 +3123,9 @@ const TYPES = {
   },
   sol_neptune: {
     label: 'Neptune', group: 'SOLAR SYSTEM', pname: 'Neptune', mass: 17.147, rad: 3.883,
-    surf: 'icegiant', spin: 0.6713, tilt: 0.4943, atmo: [110, 170, 255],
-    opts: { pal: [[0, [36, 92, 168]], [0.3, [58, 128, 204]], [0.5, [88, 160, 226]], [0.72, [62, 132, 208]], [1, [34, 86, 160]]] },
+    surf: 'icegiant', spin: 0.6713, tilt: 0.4943, atmo: [70, 100, 210],
+    // a deep royal blue, darker banded, as the player showed it
+    opts: { pal: [[0, [16, 24, 82]], [0.3, [28, 42, 122]], [0.5, [38, 54, 146]], [0.72, [26, 38, 112]], [1, [14, 22, 76]]], streaks: 0.2 },
     blurb: 'The farthest planet, and the windiest place in the Solar System — its storms blow at 2,000 km/h. It was found with mathematics before anyone ever looked for it.'
   },
   sol_pluto: {
@@ -3317,12 +3321,12 @@ const SWATCH = {
   black_hole: '#b388ff', smbh: '#ff6fd8', white_hole: '#fff3b0', rogue_planet: '#54627e',
   chthonian: '#a35434', carbon_world: '#8fa8c8', iron_world: '#b08a6e',
   super_puff: '#f2c8d8', eyeball_world: '#7fb8d8', hycean_world: '#3f9fd8',
-  theia: '#9a8f84', planet_nine: '#3a5a92',
+  theia: '#9a8f84', planet_nine: '#463a74',
   black_dwarf: '#1a1a1e',
   protostar: '#ffb46a', galaxy: '#c8a2ff',
   sol_sun: '#ffe08a', sol_mercury: '#9c948c', sol_venus: '#e8c98a', sol_earth: '#3f7fd6',
   sol_luna: '#c9c4bc', sol_mars: '#c1502a', sol_jupiter: '#d6a870', sol_saturn: '#e8d3a0',
-  sol_uranus: '#9fdcdc', sol_neptune: '#2f56c8', sol_pluto: '#cbbfae', sol_ceres: '#8f8a84',
+  sol_uranus: '#26a490', sol_neptune: '#2a3a96', sol_pluto: '#cbbfae', sol_ceres: '#8f8a84',
   sol_phobos: '#7a6a5c', sol_deimos: '#8c7c6c', sol_io: '#e8cf5a', sol_europa: '#e6dccb', sol_ganymede: '#9c9286',
   sol_callisto: '#6e665c', sol_titan: '#d89a44', sol_rhea: '#c9c7c2', sol_iapetus: '#8a8278', sol_dione: '#d2d2ce',
   sol_enceladus: '#f4f8ff', sol_mimas: '#b8b6b0', sol_titania: '#bab2aa', sol_oberon: '#8e8478', sol_ariel: '#d8d8d4',
