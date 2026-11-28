@@ -9155,6 +9155,49 @@ function surfRadiusAt(b, dir) {
 
 /* ============================================================ body visuals  */
 
+/*
+ * The clouds of a gas giant really move: each band runs round the planet at
+ * its own speed, the neighbouring jets in opposite directions (Jupiter's
+ * belts and zones), and the edges between them curl over into eddies that
+ * turn and drift. Done in the surface's own shader by moving where it reads
+ * its painted map, so the storms painted on it ride the bands too. Runs on
+ * the wall clock, slowed and stopped with the game.
+ */
+const GAS_T = { value: 0 };
+function swirlGas(mat, b) {
+  const seed = (b.seed % 1000) / 1000;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uGasT = GAS_T;
+    sh.uniforms.uGasSeed = { value: seed };
+    const warp = `
+      uniform float uGasT;
+      uniform float uGasSeed;
+      vec2 gasUv(vec2 uv) {
+        float t = uGasT, v = uv.y, ph = uGasSeed * 6.2831;
+        // the jets: alternate bands running east and west, fastest mid-band
+        float jet = sin(v * 3.14159 * 11.0 + ph) * 0.010 + sin(v * 3.14159 * 5.0 + ph * 1.7) * 0.006;
+        uv.x += jet * t;
+        // eddies along the band edges: the cloud is carried round little turning vortices
+        float sx = uv.x * 6.2831 * 4.0, sy = v * 3.14159 * 22.0;
+        vec2 e = vec2(sin(sy + t * 0.9 + sin(sx + ph) * 1.6), cos(sx * 1.5 + t * 0.6 + sin(sy * 0.7) * 1.3));
+        vec2 e2 = vec2(sin(sy * 2.3 - t * 1.4 + cos(sx * 2.1) * 1.2), cos(sx * 3.1 - t * 1.1 + sin(sy * 1.9 + ph)));
+        float edge = abs(cos(v * 3.14159 * 11.0 + ph));          // strongest where bands meet
+        uv += (e * 0.0045 + e2 * 0.0018) * (0.35 + 0.65 * edge) * vec2(1.0, 0.6);
+        uv.y = clamp(uv.y, 0.002, 0.998);
+        return uv;
+      }`;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + warp)
+      .replace('#include <map_fragment>',
+        'vec4 texelColor = texture2D( map, gasUv(vUv) );\ntexelColor = mapTexelToLinear( texelColor );\ndiffuseColor *= texelColor;')
+      .replace('#include <emissivemap_fragment>',
+        'vec4 emissiveColor = texture2D( emissiveMap, gasUv(vUv) );\nemissiveColor.rgb = emissiveMapTexelToLinear( emissiveColor ).rgb;\ntotalEmissiveRadiance *= emissiveColor.rgb;');
+  };
+  mat.customProgramCacheKey = () => 'gasSwirl';
+  // the bands run right round, so the map must wrap at its seam (it is a power of two wide)
+  if (mat.map) { mat.map.wrapS = THREE.RepeatWrapping; mat.map.needsUpdate = true; }
+}
+
 function buildVisual(b) {
   const def = TYPES[b.type];
   const grp = new THREE.Group();
@@ -9330,6 +9373,7 @@ function buildWorld(b, def, grp) {
     b.baseColor = mat.color.clone();
   }
 
+  if (GASSY_SURF.has(def.surf) && !photo && !def.star) swirlGas(mat, b);
   const surf = new THREE.Mesh(geo, mat);
   grp.add(surf);
   b.parts.surf = surf;
@@ -15442,6 +15486,7 @@ function updateVisuals(realDt, simDt) {
      they must keep pace with what is being played: slowed in slow motion along
      with everything else, and frozen while time is paused. */
   const fxDt = sim.running ? realDt * slowmoScale() : 0;
+  GAS_T.value += fxDt;              // gas giants' clouds swirl while the game runs
   // Worlds part-way inside one another. First, because finishing one removes a body.
   updateEngulf(sim.running ? simDt : 0);     // collisions on the game clock: their real length
   updateTsunamis(fxDt);
