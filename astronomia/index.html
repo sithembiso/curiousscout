@@ -8921,18 +8921,20 @@ function rowMean(field, y) {
  * the biggest relief in the Solar System, and a world with an ocean or a thick
  * atmosphere is the smoothest, because water and wind grind everything flat.
  */
+// (kept low enough on every world but the Earth that a planet still reads as a
+// sphere from any distance: the craters and ridges are in the shading, not lumps on the outline)
 const RELIEF = {
   comet: 0.24,        // barely held together at all
-  rock: 0.20,         // the Moon, Mercury: nothing has ever worn them down
-  chthonian: 0.19,    // a gas giant's flayed core
-  carbon: 0.18,
+  rock: 0.045,         // the Moon, Mercury: nothing has ever worn them down
+  chthonian: 0.045,    // a gas giant's flayed core
+  carbon: 0.045,
   desert: 0.025,      // smooth round worlds: the mottling is colour, not mountains
-  iron: 0.16,
-  rogue: 0.16,
-  lava: 0.14,         // crust plates riding on an open magma ocean
-  ice: 0.13,          // Europa's ridges and chaos terrain
-  venus: 0.09,        // shield volcanoes standing over the lava plains
-  mars: 0.07,         // Olympus Mons, Valles Marineris, Hellas
+  iron: 0.04,
+  rogue: 0.04,
+  lava: 0.035,         // crust plates riding on an open magma ocean
+  ice: 0.035,          // Europa's ridges and chaos terrain
+  venus: 0.03,        // shield volcanoes standing over the lava plains
+  mars: 0.035,         // Olympus Mons, Valles Marineris, Hellas
   earth: 0.105,       // the real one, and it is very nearly a smooth ball
   terran: 0.115,      // rain and rivers file mountains down
   eyeball: 0.10,
