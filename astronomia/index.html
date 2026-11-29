@@ -8474,7 +8474,7 @@ function initScene() {
   /* For relief worlds. Half the triangles of SPHERE_HI and no visible loss —
      the height field is only sampled at 512×256, and a scene can hold dozens of
      planets where it rarely holds more than a couple of stars. */
-  SPHERE_MID = new THREE.SphereGeometry(1, 144, 96);
+  SPHERE_MID = new THREE.SphereGeometry(1, 200, 128);     // fine enough that no world's ground shows facets
   SPHERE_HI = new THREE.SphereGeometry(1, 200, 130);
   // A unit square laid flat on the surface, used for impact scars. Kept small
   // enough that the gap between a flat decal and a curved world never shows.
@@ -8754,6 +8754,33 @@ function starGeometry(type, seed) {
  * at the poles, where every vertex of a UV sphere is coincident and pulling them
  * different distances would tear the cap open.
  */
+/** The height field blurred over `r` texels (a box blur, wrapping round in longitude), cached. */
+function smoothField(field, r) {
+  field.smooth = field.smooth || {};
+  if (field.smooth[r]) return field.smooth[r];
+  const W = field.W, H = field.H, src = field.d;
+  const a = new Float32Array(W * H), b = new Float32Array(W * H);
+  const n = 2 * r + 1;
+  for (let y = 0; y < H; y++) {               // along each row, round the world
+    let s = 0;
+    for (let k = -r; k <= r; k++) s += src[y * W + ((k % W) + W) % W];
+    for (let x = 0; x < W; x++) {
+      a[y * W + x] = s / n;
+      s += src[y * W + (x + r + 1) % W] - src[y * W + ((x - r) % W + W) % W];
+    }
+  }
+  for (let x = 0; x < W; x++) {               // down each column, held at the poles
+    let s = 0;
+    for (let k = -r; k <= r; k++) s += a[clamp(k, 0, H - 1) * W + x];
+    for (let y = 0; y < H; y++) {
+      b[y * W + x] = s / n;
+      s += a[clamp(y + r + 1, 0, H - 1) * W + x] - a[clamp(y - r, 0, H - 1) * W + x];
+    }
+  }
+  field.smooth[r] = b;
+  return b;
+}
+
 function displaceSphere(field, amount, base) {
   const g = (base || SPHERE_HI).clone();
   const pos = g.attributes.position, uv = g.attributes.uv;
@@ -8769,12 +8796,21 @@ function displaceSphere(field, amount, base) {
   // is what a sea level is measured against, so it has to be the real thing.
   let rlo = Infinity, rhi = -Infinity;
 
+  /* Smooth to the eye: each vertex reads the ground smoothly (between texels,
+     not snapped to the nearest one) from a copy of the height field softened
+     to the mesh's own spacing, so neighbouring vertices never jump up and
+     down by texel noise and the ground shades as smooth slopes, not facets. */
+  const grid = sphereGrid(base || SPHERE_HI) || [W, H];
+  const sm = smoothField(field, Math.max(1, Math.round(W / grid[0] * 0.75)));
+  const at = (x, y) => sm[clamp(y, 0, H - 1) * W + ((x % W) + W) % W];
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).normalize();
     const u = uv.getX(i), vv = 1 - uv.getY(i);
-    // wrap in u so the vertices on the seam sample the same texel and stay put
-    const x = ((Math.round(u * W - 0.5) % W) + W) % W;
+    // wrap in u so the vertices on the seam sample the same place and stay put
+    const fx = u * W - 0.5, fy = clamp(vv * H - 0.5, 0, H - 1);
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const hv = lerp(lerp(at(x0, y0), at(x0 + 1, y0), tx), lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx), ty);
     const y = clamp(Math.round(vv * H - 0.5), 0, H - 1);
     // Toward a pole every column crowds into one point, so the ground there
     // is eased to the average of its own row — the same for every column, so
@@ -8784,7 +8820,7 @@ function displaceSphere(field, amount, base) {
     // triangles that shade any bumps into rays; wider, a ridge near the pole —
     // Greenland's tip — gets smeared into a ring all round)
     const fade = poleFade(vv);
-    const s = 1 + (lerp(rowMean(field, y), d[y * W + x], fade) - mean) * amount;
+    const s = 1 + (lerp(rowMean(field, y), hv, fade) - mean) * amount;
     if (s < rlo) rlo = s;
     if (s > rhi) rhi = s;
     pos.setXYZ(i, v.x * s, v.y * s, v.z * s);
@@ -9238,6 +9274,9 @@ function cachedTexture(key, make) {
 }
 
 /** Deform a sphere into a believable irregular body (asteroids, comet nuclei). */
+// the sphere a lumpy rock is shaped from: fine enough to look smooth, light enough to have many
+let SPHERE_LUMP = null;
+const sphereLump = () => SPHERE_LUMP || (SPHERE_LUMP = new THREE.SphereGeometry(1, 96, 64));
 function lumpyGeometry(seed, amount, base) {
   const g = (base || SPHERE_LO).clone();
   const pos = g.attributes.position;
@@ -10489,12 +10528,12 @@ function baseGeometryFor(b) {
     /* Once it is mostly round, the coarse sphere the irregular shapes are built
        from starts to show as facets — so a body that has smoothed out gets a
        finer one to be smooth ON. */
-    return lumpyGeometry(b.seed, amt, amt < def.lumpy * 0.45 ? SPHERE : SPHERE_LO);
+    return lumpyGeometry(b.seed, amt, sphereLump());       // fine enough to be smooth to the eye
   }
   if (def.surf === 'star') return starGeometry(b.type, b.seed);
   /* A chunk knocked off in a collision is a broken lump, not a ball — each
      one its own shape — until it grows big enough to pull itself round. */
-  if (b.rubble && b.m < 0.05 && !def.star) return lumpyGeometry(b.seed, 0.22 + hash01(b.seed, 9) * 0.3, SPHERE_LO);
+  if (b.rubble && b.m < 0.05 && !def.star) return lumpyGeometry(b.seed, 0.22 + hash01(b.seed, 9) * 0.3, sphereLump());
   return reliefGeometry(b.type, b.seed);
 }
 
