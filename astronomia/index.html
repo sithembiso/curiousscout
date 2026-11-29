@@ -1083,6 +1083,9 @@ function pixelPass(ctx, W, H, fn, elev) {
  * towards the poles, each crater is widened by 1/cos(latitude) so it still
  * reads as circular once wrapped onto the sphere.
  */
+/* Every crater painted onto a world is also written down here while it is being
+   painted, so the same bowls can be dug into its height field (see surfaceTexture). */
+let craterLog = null;
 function craters(ctx, W, H, rng, count, rMin, rMax, tint) {
   tint = tint || [255, 255, 255];
   for (let i = 0; i < count; i++) {
@@ -1091,6 +1094,7 @@ function craters(ctx, W, H, rng, count, rMin, rMax, tint) {
     const r = (rMin + Math.pow(rng(), 2.4) * (rMax - rMin)) * W;
     const stretch = 1 / Math.max(0.18, Math.cos(lat));
     const cx = u * W, cy = v * H;
+    if (craterLog) craterLog.push([cx, cy, r, stretch]);
     for (const off of [-W, 0, W]) {
       if (Math.abs(cx + off - W / 2) > W / 2 + r * stretch) continue;
       ctx.save();
@@ -8682,6 +8686,24 @@ function realiseVisible() {
   }
 }
 
+/** Dig each logged crater [cx, cy, r, stretch] into a height field: a bowl, a rim and its ejecta. */
+function digCraters(hgt, W, H, log) {
+  for (const [cx, cy, r, st] of log) {
+    // as deep as a fifth of its width, in the field's own units (about the span of its mountains)
+    const depth = clamp(r / W * 9, 0.06, 0.32), rim = depth * 0.35;
+    const R = r * 1.42, x0 = Math.floor(cx - R * st), x1 = Math.ceil(cx + R * st);
+    const y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(H - 1, Math.ceil(cy + R));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const t = Math.hypot((x + 0.5 - cx) / st, y + 0.5 - cy) / r;
+        if (t >= 1.42) continue;
+        const k = y * W + ((x % W) + W) % W;
+        hgt[k] += craterProfile(t, depth, rim);
+      }
+    }
+  }
+}
+
 function surfaceTexture(type, seed, later) {
   const def = TYPES[type];
   if (!def.surf) return null;
@@ -8704,7 +8726,11 @@ function surfaceTexture(type, seed, later) {
     const opts = Object.assign({ temp: def.temp, spots: def.spots }, def.opts || {});
     const layer = GASSY_SURF.has(def.surf) ? newCanvas(W, H) : null;
     if (layer) opts.stormCtx = layer.getContext('2d');
+    craterLog = [];
     const hgt = onSphere(() => SURFACE[def.surf](cv.getContext('2d'), W, H, rng, opts));
+    // the painted craters are real hollows in the ground, not just shading
+    if (hgt) digCraters(hgt, W, H, craterLog);
+    craterLog = null;
     if (layer) { const st = stormTexture(key); st.image = layer; st.needsUpdate = true; }
     // A painter may hand back the height field it shaded from, so the same
     // relief can also be pushed into the mesh. See reliefGeometry().
@@ -10620,6 +10646,46 @@ function scarCapGeometry(b, sc, lift, list) {
   return g;
 }
 
+/*
+ * Craters change the ground's height: each impact digs a real bowl into the
+ * world's own mesh, with a raised rim and a low mound of ejecta round it
+ * (craterProfile), and whatever terrain stood there is wiped flat first, as an
+ * impact really does. The glowing marks then lie in the hollow (they are laid
+ * on the drawn surface). The carved mesh is this body's own; the uncarved one
+ * it was cut from is kept, so it can be cut again as craters come and go.
+ */
+const craterDepth = (ang) => Math.min(ang * 0.26, 0.06);   // in body radii: deep for a small crater, shallower for a basin
+function carveCraters(b) {
+  const p = b.parts;
+  if (!p || !p.surf || !p.surf.geometry || !p.surf.isMesh) return;
+  if (p.surf.geometry !== b.carvedGeo) b.baseGeo = p.surf.geometry;     // a new uncarved ground (repainted, reshaped)
+  const base = b.baseGeo;
+  if (!base || !base.attributes || !base.attributes.position) return;
+  if (b.carvedGeo && b.carvedGeo !== base) { b.carvedGeo.dispose(); b.carvedGeo = null; }
+  const scars = (b.scars || []).filter(sc => sc && sc.n);
+  if (!scars.length) { p.surf.geometry = base; return; }
+  const list = scars.map(sc => {
+    const ang = scarAngle(sc), depth = craterDepth(ang);
+    return { n: new THREE.Vector3(sc.n[0], sc.n[1], sc.n[2]).normalize(), ang, cosSpan: Math.cos(Math.min(ang * 1.42, Math.PI)),
+      depth, rim: depth * 0.35 };
+  });
+  const g = base.clone(), pos = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const r = v.length();
+    if (!(r > 0)) continue;
+    v.divideScalar(r);
+    const r2 = scarredRadius(list, v, r);
+    pos.setXYZ(i, v.x * r2, v.y * r2, v.z * r2);
+  }
+  g.computeVertexNormals();
+  weldNormals(g);
+  g.userData.grid = base.userData.grid;
+  g.computeBoundingSphere();
+  b.carvedGeo = g;
+  p.surf.geometry = g;
+}
+
 function buildScars(b) {
   const p = b.parts;
   if (!p || !p.surf || !b.scars) return;
@@ -10628,9 +10694,10 @@ function buildScars(b) {
     p.surf.remove(sk.fire); sk.fire.material.dispose(); sk.fire.geometry.dispose();
   }
   p.scars = [];
+  carveCraters(b);
   if (!b.scars.length) return;
 
-  /* No hole is cut: the mark is a pool of melt lying on the ground, so the caps
+  /* No hole is cut here: the mark is a pool of melt lying on the ground, so the caps
      follow the world's own surface (an empty scar list leaves it uncarved). */
   const list = [];
   /* How far the caps stand off the ground. groundAt() reads the height field at
@@ -13673,6 +13740,8 @@ function disposeVisual(b, keepTrail) {
     for (const sk of b.parts.scars) { sk.pit.geometry.dispose(); sk.fire.geometry.dispose(); }
   }
   if (b.ownGeo) b.ownGeo.dispose();
+  if (b.carvedGeo) { b.carvedGeo.dispose(); b.carvedGeo = null; }   // the ground cut for this body's craters
+  b.baseGeo = null;
   // The ring texture belongs to this body alone and went with the traverse above.
   b.obj = null; b.parts = null; b.ownGeo = null; b.light = null; b.ringTex = null;
   if (!keepTrail) killTrail(b);
