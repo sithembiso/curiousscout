@@ -775,7 +775,9 @@ function fmtDist(gm) {
   if (gm >= 1e-6) return Math.round(gm * 1e6).toLocaleString() + ' km';
   // zoomed right in: metres, then centimetres
   if (gm >= 1e-9) return prec(gm * 1e9, 3) + ' m';
-  return prec(gm * 1e11, 3) + ' cm';
+  if (gm >= 1e-11) return prec(gm * 1e11, 3) + ' cm';
+  if (gm >= 1e-12) return prec(gm * 1e12, 3) + ' mm';
+  return prec(gm * 1e15, 3) + ' \u00b5m';
 }
 
 /** A distance given as log10(Gm), for scales no number can hold. */
@@ -7003,7 +7005,7 @@ function buildSNVisual(e) {
 function updateSNVisual(e) {
   if (!e.obj) return;
   e.obj.position.copy(e.p);
-  const wpp = worldPerPixel(Math.max(camera.position.distanceTo(e.p), 1e-9));
+  const wpp = worldPerPixel(Math.max(camDist(e.p), 1e-18));
 
   // The glow fades over months, but never quite to nothing while there is still
   // gas here — the cloud has to stay findable to be worth selecting.
@@ -7044,7 +7046,7 @@ function updateSNVisual(e) {
     // From inside the cloud every sightline crosses half of it and the screen
     // goes flat white — thin it as the camera goes in, so whatever sits in the
     // middle (the Trapezium in Orion, a pulsar) can still be seen.
-    const inside = clamp(camera.position.distanceTo(e.p) / R, 0.2, 1);
+    const inside = clamp(camDist(e.p) / R, 0.2, 1);
     u.uOp.value = puff * Math.max(fade, 0.65) * 1.15 * SN_GLOW * (e.dim || 1) * inside;
     e.neb.visible = puff > 0.01 && big;
     if (e.heart) e.heart.material.opacity = Math.min(1, puff * Math.max(fade, 0.65) * 1.2 * SN_GLOW * (e.dim || 1) * inside);
@@ -12153,14 +12155,14 @@ function updateGalaxies() {
   for (const b of sim.bodies) {
     if (b.kind !== 'gal' || !b.parts) continue;
     b.obj.position.copy(b.p);
-    const wpp = worldPerPixel(Math.max(camera.position.distanceTo(b.p), 1e-9));
+    const wpp = worldPerPixel(Math.max(camDist(b.p), 1e-18));
     // The glow standing in for the unresolved crowd of stars in the bulge.
     if (b.parts.galCore) {
       b.parts.galCore.scale.setScalar(Math.max(b.galR * 0.22, 18 * wpp));
       // Seen from outside it stands in for the bulge's unresolved glare. From
       // inside the galaxy the bulge is resolved into its own clouds and stars,
       // and a sprite that size round the camera only floods the view.
-      const dc = camera.position.distanceTo(b.p) / b.galR;
+      const dc = camDist(b.p) / b.galR;
       const out = clamp((dc - 0.7) / 1.3, 0, 1);
       b.parts.galCore.material.opacity = clamp(0.55 - (b.galMerged ? 0.2 : 0), 0.2, 0.6) * out;
       b.parts.galCore.visible = out > 0.01;
@@ -12587,7 +12589,7 @@ function updateUniverses(realDt, simDt) {
     u.mesh.material.uniforms.uTime.value = performance.now() / 1000;
     // Inside the bubble, the skin is all around you and should not wash out
     // the view: fade it as the camera crosses in.
-    const inside = camera.position.distanceTo(u.p) / u.R;
+    const inside = camDist(u.p) / u.R;
     u.mesh.material.uniforms.uFade.value = clamp((inside - 0.6) / 0.5, 0.15, 1);
 
     if (u.flashSprite) {
@@ -12854,10 +12856,10 @@ function pickNebula(sx, sy) {
     if (galx.own[nb.k] < 0) continue;
     const k3 = nb.k * 3;
     _lp.set(galx.pos[k3], galx.pos[k3 + 1], galx.pos[k3 + 2]);
-    const dist = camera.position.distanceTo(_lp);
+    const dist = camDist(_lp);
     const px = nb.R / worldPerPixel(Math.max(dist, 1e-9));
     if (px < 10) continue;
-    _lp.project(camera);
+    _lp.sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1) continue;
     const d = Math.hypot((_lp.x + 1) * 0.5 * VIEW.w - sx, (1 - _lp.y) * 0.5 * VIEW.h - sy);
     // the smallest one under the cursor wins, so a ring inside a big cloud can be picked
@@ -13096,7 +13098,7 @@ function pickGalaxyStar(sx, sy) {
   for (let k = 0; k < GAL_MAX; k++) {
     if (galx.own[k] < 0) continue;
     const k3 = k * 3;
-    _lp.set(galx.pos[k3], galx.pos[k3 + 1], galx.pos[k3 + 2]).project(camera);
+    _lp.set(galx.pos[k3], galx.pos[k3 + 1], galx.pos[k3 + 2]).sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1) continue;
     const d = Math.hypot((_lp.x + 1) * 0.5 * VIEW.w - sx, (1 - _lp.y) * 0.5 * VIEW.h - sy);
     if (d < bestD) { bestD = d; best = k; }
@@ -13431,7 +13433,7 @@ function updateDiscs(simDt) {
     u.uOp.value = clamp(0.05 + 0.17 * (d.mass / d.m0), 0, 0.24) * clamp(d.fade, 0, 1);
     discGaps(d);
     d.pts.visible = u.uOp.value > 0.004 && d.rOut / worldPerPixel(
-      Math.max(camera.position.distanceTo(d.obj.position), 1e-9)) > 3;
+      Math.max(camDist(d.obj.position), 1e-18)) > 3;
   }
 }
 
@@ -13932,7 +13934,7 @@ function updateForms(realDt) {
     const fadeOut = clamp(t / 0.22, 0, 1);
     u.uOp.value = 0.55 * fadeIn * fadeOut;
 
-    const wpp = worldPerPixel(Math.max(camera.position.distanceTo(f.grp.position), 1e-9));
+    const wpp = worldPerPixel(Math.max(camDist(f.grp.position), 1e-18));
     f.core.scale.setScalar(Math.max(f.size * (0.10 + 0.55 * Math.pow(1 - t, 2)), 8 * wpp));
     f.core.material.opacity = Math.pow(1 - t, 2.4);
   }
@@ -14540,7 +14542,7 @@ const fx = {
     if (!f) { f = forms[0]; for (const g of forms) if (g.life < f.life) f = g; }
     f.life = f.max = star ? 2.2 : 1.5;
     f.size = Math.max(visRadius(b) * (star ? 14 : 11), 34 * worldPerPixel(
-      Math.max(camera.position.distanceTo(b.p), 1e-9)));
+      Math.max(camDist(b.p), 1e-18)));
     f.body = b;
     f.spin = Math.random() * TAU;
     f.flashCol = star ? [255, 244, 224] : [255, 214, 150];
@@ -14790,9 +14792,9 @@ function gatherHoles() {
     const b = sim.bodies[i];
     // A naked singularity has no horizon, so no shadow to paint.
     if (b.kind !== 'bh' || TYPES[b.type].naked) continue;
-    _proj.copy(b.p).project(camera);
+    _proj.copy(b.p).sub(view.origin).project(relCam);
     if (_proj.z < -1 || _proj.z > 1) continue;
-    const dist = camera.position.distanceTo(b.p);
+    const dist = camDist(b.p);
     // shadow radius expressed in the same units as the vertical 0..1 screen axis
     const rs = visRadius(b) * (b.parts && b.parts.disk ? HOLE_SHADOW : 1) / (dist * Math.tan(FOV * Math.PI / 360)) * 0.5;
     if (rs < 0.0015 || rs > 3) continue;
@@ -14804,9 +14806,59 @@ function gatherHoles() {
   return n;
 }
 
+/*
+ * Everything is drawn round what you are looking at, not round the middle of
+ * the scene. Positions are kept to about sixteen figures, so a world 150
+ * million km out is only placed to within about 30 micrometres; zoomed in on
+ * something a micrometre across, the camera and the thing both rounded to
+ * that and it jittered all over the screen. So for drawing, the whole scene
+ * is moved to put the target at zero (exact: a number minus one close to it
+ * is exact) and the camera sits at its small offset from it, worked out
+ * directly rather than as the difference of two huge numbers.
+ */
+const _camWorld = new THREE.Vector3();
+/* The camera again, placed at its exact offset from what it is drawn round:
+   labels, markers and anything else put on the screen are projected with it,
+   from positions taken relative to the same point, so they sit exactly on
+   the things they mark at any zoom. */
+const relCam = new THREE.PerspectiveCamera();
+function syncRelCam() {
+  relCam.copy(camera, false);
+  relCam.position.copy(view.off);
+  relCam.updateMatrixWorld(true);
+}
+/** How far the camera is from a point, worked out from what it is drawn
+    round, so it is right to the micrometre anywhere in the scene. */
+const _cdV = new THREE.Vector3();
+function camDist(p) { return _cdV.subVectors(p, view.origin).sub(view.off).length(); }
 function renderFrame() {
   let holes = 0;
   if (settings.lensing && postOK) holes = gatherHoles();
+  _camWorld.copy(camera.position);
+  /* Up close (the camera nearer than 1 Gm to what it is looking at) the whole
+     picture is also scaled up, to put the camera about one unit away: the
+     logarithmic depth buffer measures depth as log(1 + distance), which for
+     distances far below 1 is the same for everything, so at micrometres every
+     surface came out at one depth and they flickered over one another. */
+  const od = view.off.length();
+  const near = camera.near, far = camera.far;
+  // (but never so far that the far edge of the view runs out past 10^19: squared,
+  // that overflows the graphics card's numbers and every frame slows to a crawl)
+  const k = od < 1 ? Math.max(1, Math.min(1 / Math.max(od, 1e-30), 1e19 / Math.max(far, 1e-30))) : 1;
+  scene.scale.setScalar(k);
+  scene.position.set(-view.origin.x * k, -view.origin.y * k, -view.origin.z * k);
+  camera.position.copy(view.off).multiplyScalar(k);
+  if (k !== 1) { camera.near = near * k; camera.far = far * k; camera.updateProjectionMatrix(); }
+  camera.updateMatrixWorld();
+  try { drawScene(holes); } finally {
+    scene.scale.setScalar(1);
+    scene.position.set(0, 0, 0);
+    camera.position.copy(_camWorld);
+    if (k !== 1) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
+    camera.updateMatrixWorld();
+  }
+}
+function drawScene(holes) {
   if (holes > 0) {
     postMat.uniforms.uCount.value = holes;
     postMat.uniforms.uAspect.value = VIEW.w / VIEW.h;
@@ -14822,8 +14874,10 @@ function renderFrame() {
 
 /* =================================================================== camera */
 
-const view = { target: new THREE.Vector3(), dist: 900, yaw: 0.75, pitch: 0.46, over: 0 };
-const MIN_DIST = 5e-10, MAX_DIST = 1e19;  // half a metre to ~1 trillion light-years (the observable universe fits)
+const view = { target: new THREE.Vector3(), dist: 900, yaw: 0.75, pitch: 0.46, over: 0,
+  // the camera as an offset from what it is drawn round (see renderFrame)
+  origin: new THREE.Vector3(), off: new THREE.Vector3(0, 0, 900) };
+const MIN_DIST = 1e-15, MAX_DIST = 1e19;  // a micrometre to ~1 trillion light-years (the observable universe fits)
 /*
  * Past MAX_DIST the zoom carries on as a power of ten in view.over, out to a
  * camera distance of 10^1002 km. No floating-point number reaches that far
@@ -14883,18 +14937,19 @@ function applyCamera() {
   // landing) has left the far zoom behind.
   if (view.dist < MAX_DIST * 0.999) view.over = 0;
   const cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
-  camera.position.set(
-    view.target.x + view.dist * cp * Math.sin(view.yaw),
-    view.target.y + view.dist * sp,
-    view.target.z + view.dist * cp * Math.cos(view.yaw)
-  );
-  camera.lookAt(view.target);
-  // keep the near plane sensible across nine orders of magnitude
-  camera.near = Math.max(1e-14, view.dist * 1e-4);
+  view.off.set(view.dist * cp * Math.sin(view.yaw), view.dist * sp, view.dist * cp * Math.cos(view.yaw));
+  view.origin.copy(view.target);
+  // aimed from the exact offset (the difference of two huge positions is rounded off up close)
+  camera.position.copy(view.off);
+  camera.lookAt(0, 0, 0);
+  camera.position.add(view.target);
+  // keep the near plane sensible across thirty orders of magnitude
+  camera.near = Math.max(1e-22, view.dist * 1e-4);
   // Real-sized galaxies are ~10^12 Gm across: from inside one, looking at a
   // single star, the rest of it still has to be in range.
   camera.far = Math.max(view.dist * 12, SKY_R * 2.2, galx.live > 0 ? 2e17 : 0);
   camera.updateProjectionMatrix();
+  syncRelCam();
   if (skyGroup) skyGroup.position.copy(camera.position);
 }
 
@@ -15176,6 +15231,7 @@ function applyLanded(realDt) {
   const h = land.alt * r;
   _lEye.copy(b.p).addScaledVector(up, ground + h);
   camera.position.copy(_lEye);
+  view.origin.copy(b.p); view.off.copy(up).multiplyScalar(ground + h);
   camera.up.copy(up);
   land.pitch = clamp(land.pitch, -1.5, 1.5);
   _lLook.copy(_lFwd).multiplyScalar(Math.cos(land.pitch)).addScaledVector(up, Math.sin(land.pitch));
@@ -15183,6 +15239,7 @@ function applyLanded(realDt) {
   camera.near = Math.max(1e-9, h * 0.05);
   camera.far = Math.max(SKY_R * 2.2, galx.live > 0 ? 2e17 : 0);
   camera.updateProjectionMatrix();
+  syncRelCam();
   if (skyGroup) {
     skyGroup.position.copy(_lEye);
     // under a deck like Venus's you never see a single star, day or night
@@ -15493,7 +15550,7 @@ function drawFlares() {
     // depth, which rounds to the far plane for anything this far away)
     camera.getWorldDirection(_flO);
     if (_flD.subVectors(s.p, cam).dot(_flO) <= 0) continue;
-    _fl.copy(s.p).project(camera);
+    _fl.copy(s.p).sub(view.origin).project(relCam);
     if (Math.abs(_fl.x) > 1.3 || Math.abs(_fl.y) > 1.3) continue;
     // hidden behind a world?
     _flD.subVectors(s.p, cam).normalize();
@@ -15567,7 +15624,7 @@ function updateReticle() {
   // Once a body fills the view it is obvious what is selected, and a reticle
   // that size just sprawls across the panels.
   if (px > VIEW.h * 0.3) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-  _lp.copy(b.p).project(camera);
+  _lp.copy(b.p).sub(view.origin).project(relCam);
   if (_lp.z < -1 || _lp.z > 1) { el.style.display = 'none'; return; }
   el.setAttribute('cx', ((_lp.x + 1) * 0.5 * VIEW.w).toFixed(1));
   el.setAttribute('cy', ((1 - _lp.y) * 0.5 * VIEW.h).toFixed(1));
@@ -15616,7 +15673,7 @@ function updateLabels() {
   // looking at — and its label doubles as a running brightness readout.
   for (const e of supernovae) {
     if (e.lum < 1 && !(e.cloud && e.cloud.n > 0)) continue;
-    const wpp = worldPerPixel(Math.max(camera.position.distanceTo(e.p), 1e-9));
+    const wpp = worldPerPixel(Math.max(camDist(e.p), 1e-18));
     cands.push([2e9, e, clamp(e.r / wpp, 6, 90)]);
   }
   for (const u of universes) cands.push([3e9, u, 14]);
@@ -15635,7 +15692,7 @@ function updateLabels() {
   for (let ci = 0; ci < cands.length && slot < LABEL_POOL; ci++) {
     const c = cands[ci];
     const b = c[1];
-    _lp.copy(b.p).project(camera);
+    _lp.copy(b.p).sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1 || _lp.x < -1.1 || _lp.x > 1.1 || _lp.y < -1.1 || _lp.y > 1.1) continue;
 
     const x = (_lp.x + 1) * 0.5 * VIEW.w;
@@ -15669,12 +15726,12 @@ function shyFar(b) {
   // a named star in the galaxy carries its own range, so it shows up as you
   // close in on its part of the sky rather than only from inside its system
   return !!b.shy && b !== sim.selected && b !== sim.follow &&
-    camera.position.distanceTo(b.p) > (b.shy === true ? SHY_RANGE : b.shy);
+    camDist(b.p) > (b.shy === true ? SHY_RANGE : b.shy);
 }
 
 function apparentPx(b) {
-  const d = camera.position.distanceTo(b.p);
-  return visRadius(b) / worldPerPixel(Math.max(d, 1e-9));
+  const d = camDist(b.p);
+  return visRadius(b) / worldPerPixel(Math.max(d, 1e-18));
 }
 
 /* ========================================================== visual update   */
@@ -15829,7 +15886,7 @@ function updateVisuals(realDt, simDt) {
     if (b.kind === 'gas' && p.core) {
       // ---- plasma: a solid white-hot lump, cooling to yellow and orange
       const rc = visRadius(b);
-      const wppC = worldPerPixel(Math.max(camera.position.distanceTo(b.p), 1e-9));
+      const wppC = worldPerPixel(Math.max(camDist(b.p), 1e-18));
       b.obj.position.copy(b.p);
       b.obj.rotation.set(hash01(b.seed, 1) * TAU + b.rot * 0.2, b.rot * 0.5, hash01(b.seed, 2) * TAU);
       // never smaller than a few pixels, so you can always find and click it
@@ -15847,7 +15904,7 @@ function updateVisuals(realDt, simDt) {
     }
     if (b.kind === 'gas') {
       const rc = visRadius(b);
-      const wppC = worldPerPixel(Math.max(camera.position.distanceTo(b.p), 1e-9));
+      const wppC = worldPerPixel(Math.max(camDist(b.p), 1e-18));
       b.obj.position.copy(b.p);
       // tumbled to its own fixed angle, turning slowly
       b.obj.rotation.set(hash01(b.seed, 1) * TAU, b.rot * 0.3, hash01(b.seed, 2) * TAU);
@@ -15907,7 +15964,7 @@ function updateVisuals(realDt, simDt) {
     // across it cannot be told from the star, only paid for.
     if (p.corona) p.corona.visible = px > 4;
 
-    const wpp = worldPerPixel(Math.max(camera.position.distanceTo(b.p), 1e-9));
+    const wpp = worldPerPixel(Math.max(camDist(b.p), 1e-18));
     const hiding = shyFar(b);
     if (p.dot) {
       // A shy body far away gives itself away with nothing: a star is one more
@@ -16229,7 +16286,7 @@ function screenToWorld(sx, sy) {
 function pickBody(sx, sy) {
   let best = null, bestScore = Infinity;
   for (const b of sim.bodies) {
-    _lp.copy(b.p).project(camera);
+    _lp.copy(b.p).sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1) continue;
     const x = (_lp.x + 1) * 0.5 * VIEW.w, y = (1 - _lp.y) * 0.5 * VIEW.h;
     const d = Math.hypot(x - sx, y - sy);
@@ -16251,21 +16308,21 @@ function pickBody(sx, sy) {
 
   // Hand-placed barycentres, by their crosshairs.
   for (const B of barys) {
-    _lp.copy(B.p).project(camera);
+    _lp.copy(B.p).sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1) continue;
     if (Math.hypot((_lp.x + 1) * 0.5 * VIEW.w - sx, (1 - _lp.y) * 0.5 * VIEW.h - sy) < 14) return B;
   }
   // Spacecraft and landmarks, by their markers.
   for (const m of marks) {
     if (shyFar(m)) continue;
-    _lp.copy(m.p).project(camera);
+    _lp.copy(m.p).sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1) continue;
     if (Math.hypot((_lp.x + 1) * 0.5 * VIEW.w - sx, (1 - _lp.y) * 0.5 * VIEW.h - sy) < 14) return m;
   }
   // A universe is picked by its middle, like a galaxy — and only when there is
   // nothing in it nearer the cursor.
   for (const u of universes) {
-    _lp.copy(u.p).project(camera);
+    _lp.copy(u.p).sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1) continue;
     const d = Math.hypot((_lp.x + 1) * 0.5 * VIEW.w - sx, (1 - _lp.y) * 0.5 * VIEW.h - sy);
     if (d < 30) return u;
@@ -16277,7 +16334,7 @@ function pickBody(sx, sy) {
   let bestD = Infinity;
   for (const e of supernovae) {
     if (!e.alive) continue;                 // every supernova can be picked, flash and all
-    _lp.copy(e.p).project(camera);
+    _lp.copy(e.p).sub(view.origin).project(relCam);
     if (_lp.z < -1 || _lp.z > 1) continue;
     const x = (_lp.x + 1) * 0.5 * VIEW.w, y = (1 - _lp.y) * 0.5 * VIEW.h;
     const d = Math.hypot(x - sx, y - sy);
@@ -16373,7 +16430,7 @@ function updateBarycentres() {
         baryPool[n] = sp;
       }
       sp.position.copy(P.p).multiplyScalar(P.m).addScaledVector(b.p, b.m).divideScalar(P.m + b.m);
-      sp.scale.setScalar(13 * worldPerPixel(Math.max(camera.position.distanceTo(sp.position), 1e-9)));
+      sp.scale.setScalar(13 * worldPerPixel(Math.max(camDist(sp.position), 1e-18)));
       sp.visible = true;
       n++;
     }
@@ -16494,7 +16551,7 @@ function updateBarys(simDt) {
     }
     const sp = B.sprite;
     sp.position.copy(B.p);
-    sp.scale.setScalar((sim.selected === B ? 22 : 16) * worldPerPixel(Math.max(camera.position.distanceTo(B.p), 1e-9)));
+    sp.scale.setScalar((sim.selected === B ? 22 : 16) * worldPerPixel(Math.max(camDist(B.p), 1e-18)));
     sp.material.opacity = sim.selected === B ? 1 : 0.8;
   }
 }
@@ -18917,7 +18974,11 @@ function updateMarks() {
     const m = marks[i];
     if (!m.host.alive) { disposeMark(m); marks.splice(i, 1); continue; }
     if (m.grp) {               // a span of the size line: it stays where it was put
-      const px = m.r / worldPerPixel(Math.max(camera.position.distanceTo(m.p), 1e-9));
+      // wholly past the far edge of the view, it would be clipped away anyway: skip it
+      // (drawing it there costs a great deal for nothing)
+      m.grp.visible = camDist(m.p) - m.r < camera.far;
+      if (!m.grp.visible) continue;
+      const px = m.r / worldPerPixel(Math.max(camDist(m.p), 1e-18));
       const k = clamp((px - 3) / 30, 0, 1);
       for (const [mat, a] of m.fades) mat.opacity = a * k;
       m.grp.children[0].material.uniforms.uA.value = (m.style === 'universe' ? 1.4 : m.style === 'orbits' ? 0.25 : 0.7) * Math.max(k, 0.15);
@@ -18926,12 +18987,12 @@ function updateMarks() {
     m.shy = m.host.shy;
     const d = m.d0 + m.v * Math.max(sim.time - m.t0, 0);
     m.p.copy(m.host.p).addScaledVector(m.dir, d);
-    const far = camera.position.distanceTo(m.host.p);
+    const far = camDist(m.host.p);
     const hidden = m.shy && far > SHY_RANGE && sim.selected !== m;
     if (m.sprite) {
       m.sprite.visible = !hidden;
       m.sprite.position.copy(m.p);
-      m.sprite.scale.setScalar(6 * worldPerPixel(Math.max(camera.position.distanceTo(m.p), 1e-9)));
+      m.sprite.scale.setScalar(6 * worldPerPixel(Math.max(camDist(m.p), 1e-18)));
     }
     if (m.mesh) {
       m.mesh.visible = !hidden && far < 1e6 * AU;
@@ -19775,13 +19836,13 @@ function pickChunk(sx, sy) {
   let best = null, bestD = 9;
   const P = new THREE.Vector3();
   for (const b of ringHosts()) {
-    _lp.copy(b.p).project(camera);
+    _lp.copy(b.p).sub(view.origin).project(relCam);
     const hx = (_lp.x + 1) * 0.5 * VIEW.w, hy = (1 - _lp.y) * 0.5 * VIEW.h;
     // on the planet's own disc, the click is for the planet
     if (Math.hypot(hx - sx, hy - sy) < apparentPx(b)) continue;
     for (let i = 0; i < b.chunks.n; i++) {
       chunkAt(b, i, P);
-      _lp.copy(P).project(camera);
+      _lp.copy(P).sub(view.origin).project(relCam);
       if (_lp.z < -1 || _lp.z > 1) continue;
       const d = Math.hypot((_lp.x + 1) * 0.5 * VIEW.w - sx, (1 - _lp.y) * 0.5 * VIEW.h - sy);
       if (d < bestD) { bestD = d; best = [b, i]; }
