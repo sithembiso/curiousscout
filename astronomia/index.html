@@ -3597,7 +3597,8 @@ function makeBody(type, pos, vel, overrides) {
     /* How much surface water it has, 0 to 1. Nothing starts with any — the
        worlds whose textures already paint their own seas keep them, and this is
        water ON TOP of that, put there by an icy impact or by the slider. */
-    water: o.water != null ? clamp(o.water, 0, 1) : (def.water || 0),
+    // an icy world's ice is real water, frozen: an ocean over the whole of it
+    water: o.water != null ? clamp(o.water, 0, 1) : (def.water || (def.surf === 'ice' ? ICE_WATER : 0)),
     // How much of its original mass the tides have already shaved off, and the
     // dust waiting to be released as a ring burst.
     stripped: 0,
@@ -4318,6 +4319,9 @@ function waterDelivered(a, b) {
    darker written down than they do drawn.) */
 const WATER_LIQUID = new THREE.Color(0.0015, 0.022, 0.105);
 const WATER_ICE = new THREE.Color(0.84, 0.91, 0.97);
+const ICE_WATER = 0.95;            // how much of an icy world's ground its frozen ocean covers
+const ICE_MELT = 270;              // K: an icy world's ice melts above this
+const _white = new THREE.Color(1, 1, 1);
 // Earth's seas are the same navy as everyone else's
 const WATER_EARTH = WATER_LIQUID;
 const waterColour = (b) => {
@@ -8082,6 +8086,32 @@ function coolCores(simDt) {
   }
 }
 
+/** An icy world (or an ocean world), whose water freezes and melts with its temperature. */
+const isIcyOcean = (b) => { const s = TYPES[b.type].surf; return s === 'ice' || s === 'ocean'; };
+/*
+ * An Ice World whose ice melts (above 270 K) is an Ocean World now, and is
+ * called one; an Ocean World cold enough for its sea to freeze over (below
+ * 265 K, a little colder, so one sitting right on the line does not flicker)
+ * becomes an Ice World. It stays the same world: its name, its mass, its size
+ * and its water all go with it.
+ */
+function iceOrOcean(b) {
+  if (b.sink || !b.parts) return;
+  let to = null;
+  if (b.type === 'ice_world' && b.temp >= ICE_MELT) to = 'ocean_world';
+  else if (b.type === 'ocean_world' && b.temp < ICE_MELT - 5) to = 'ice_world';
+  if (!to) return;
+  const r = b.r, w = b.water;
+  b.type = to;
+  b.rFactor = r / Math.max(trueRadius(to, b.m), 1e-12);   // the same size it was
+  b.r = r;
+  refreshVisual(b);
+  setWater(b, w);
+  toast(to === 'ocean_world' ? b.name + '’s ice has melted: it is an Ocean World now'
+    : b.name + '’s ocean has frozen over: it is an Ice World now');
+  if (sim.selected === b) renderInspector();
+}
+
 function updateTemperatures() {
   const stars = sim.starCache;
   for (let i = 0; i < sim.bodies.length; i++) {
@@ -8117,6 +8147,7 @@ function updateTemperatures() {
     const excess = Math.max(0, (b.coreT || 0) - baseCoreT(def, b.m));
     const inner = excess > 0 ? Math.pow(excess, 0.75) * 1.1 : 0;
     b.temp = Math.max(eq, floor, inner);
+    iceOrOcean(b);
   }
 }
 
@@ -15956,8 +15987,16 @@ function updateVisuals(realDt, simDt) {
     if (p.sea) {
       // water freezes at 273 K; Titan's methane and ethane not until about 75 K
       const sea = TYPES[b.type].sea;
-      const frozen = sea ? clamp((sea.freeze - b.temp) / 6, 0, 1) : clamp((273 - b.temp) / 40, 0, 1);
-      p.sea.material.color.copy(waterColour(b)).lerp(WATER_ICE, frozen);
+      const icy = isIcyOcean(b);
+      const frozen = sea ? clamp((sea.freeze - b.temp) / 6, 0, 1)
+        : icy ? clamp((ICE_MELT + 2 - b.temp) / 4, 0, 1)       // an icy world: solid ice below 270 K, open water above
+        : clamp((273 - b.temp) / 40, 0, 1);
+      /* An icy world's frozen ocean is drawn with the ice's own patterns (the
+         blue glacier ice, snowfields and cracks); melted, it is plain water. */
+      const want = icy && frozen > 0.5 && p.surf && p.surf.material.map ? p.surf.material.map : null;
+      if (icy && p.sea.material.map !== want) { p.sea.material.map = want; p.sea.material.needsUpdate = true; }
+      p.sea.material.color.copy(waterColour(b)).lerp(want ? _white : WATER_ICE, frozen);
+      p.sea.material.opacity = want ? lerp(0.92, 1, frozen) : 0.92;
       p.sea.material.roughness = lerp(0.22, 0.78, frozen);
       p.sea.rotation.y = b.rot;
     }
