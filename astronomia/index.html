@@ -4357,6 +4357,49 @@ function seaRadius(b) {
 }
 
 /** Put the sea on, take it off, or move it — whichever the new level needs. */
+/*
+ * The sea itself carries a tsunami: its own surface lifts in a ring that runs
+ * out from the impact, over the coasts and the continents, round the world
+ * to the far side, where it meets itself and heaps up, and runs back weaker.
+ * Behind it the water stands over the land it has swamped until it drains
+ * away. Its crest breaks white. (See updateTsunamis, which drives it.)
+ */
+function seaWave(mat) {
+  const U = mat.userData.wave = {
+    uWN: { value: new THREE.Vector3(0, 1, 0) }, uWR: { value: 0 }, uWH: { value: 0 },
+    uWW: { value: 0.1 }, uWF: { value: 0 }, uWBack: { value: 0 }
+  };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    const decl = 'uniform vec3 uWN; uniform float uWR, uWH, uWW, uWF, uWBack; varying float vWave;\n';
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + decl)
+      .replace('#include <begin_vertex>', `vec3 transformed = vec3(position);
+      vWave = 0.0;
+      if (uWH > 0.0 || uWF > 0.0) {
+        vec3 pn = normalize(position);
+        float ang = acos(clamp(dot(pn, uWN), -1.0, 1.0));
+        float x = (ang - uWR) / uWW;
+        float crest = exp(-x * x) - 0.4 * exp(-(x + 2.2) * (x + 2.2)) + 0.25 * exp(-(x + 4.4) * (x + 4.4));
+        if (uWR > PI) {
+          // past the far side: it has met itself there and runs back
+          float x2 = ((2.0 * PI - ang) - uWR) / uWW;
+          crest = crest * 0.3 + (exp(-x2 * x2) - 0.4 * exp(-(x2 + 2.2) * (x2 + 2.2))) * uWBack;
+        }
+        // a ring spreading round a sphere thins out, then gathers again towards the far side
+        float focus = clamp(0.55 / sqrt(max(sin(min(ang, PI - 0.02)), 0.09)), 0.6, 1.9);
+        float behind = smoothstep(0.0, uWW * 2.5, uWR - ang);
+        vWave = max(crest, 0.0) * focus;
+        transformed *= 1.0 + uWH * max(crest, -0.3) * focus + uWF * behind;
+      }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWave;\n')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      // white water breaking along the crest
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), clamp(vWave * 0.9, 0.0, 0.75));
+      diffuseColor.a = max(diffuseColor.a, min(1.0, 0.92 + vWave));`);
+  };
+  mat.customProgramCacheKey = () => 'seaWave';
+}
+
 function setWater(b, w) {
   b.water = clamp(w, 0, 1);
   const p = b.parts;
@@ -4374,6 +4417,7 @@ function setWater(b, w) {
       transparent: true, opacity: 0.92, depthWrite: false
     }));
     sea.renderOrder = 1;
+    seaWave(sea.material);
     b.obj.add(sea);
     p.sea = sea;
   }
@@ -7494,7 +7538,14 @@ function startTsunami(b, worldDir, size, vRel) {
   // a bigger, faster hit raises a bigger wave
   const speed = vRel ? vRel.length() / KMS : 10;
   const h = clamp(size * 0.04 * Math.sqrt(clamp(speed / 15, 0.3, 4)), 0.01, 0.07);
-  tsunamis.push({ b, mesh, t: 0, h, host: p.surf, deep: mat.uniforms.uDeep.value > 0.5 });
+  /* The real sea's wave: tall enough, for a planet-sized impactor, to go over
+     the highest ground (the sea is drawn at seaRadius; the land rises to
+     1 + reliefTop); a small hit only floods the coasts. */
+  const over = (1 + reliefTop(b.type)) / Math.max(seaRadius(b), 1e-9) - 1 + 0.004;
+  const sz = clamp(size / 0.5, 0.15, 1.6);
+  mesh.visible = false;                 // the old painted overlay: the real water does it now
+  tsunamis.push({ b, mesh, t: 0, h, host: p.surf, deep: mat.uniforms.uDeep.value > 0.5,
+    n: n.clone(), seaH: Math.max(over, 0.01) * sz, seaF: Math.max(over, 0.01) * Math.min(sz, 1.1) * 0.9 });
   waterSpray(b, worldDir, size, h);
   if (!b.tsuToast || sim.time - b.tsuToast > 30) {
     b.tsuToast = sim.time;
@@ -7504,6 +7555,8 @@ function startTsunami(b, worldDir, size, vRel) {
 }
 
 function endTsunami(w) {
+  const sw = w.b.parts && w.b.parts.sea && w.b.parts.sea.material.userData.wave;
+  if (sw) { sw.uWH.value = 0; sw.uWF.value = 0; }
   w.mesh.parent && w.mesh.parent.remove(w.mesh);
   w.mesh.geometry.dispose();
   w.mesh.material.dispose();
@@ -7536,6 +7589,18 @@ function updateTsunamis(dt) {
     u.uFade.value = clamp(w.t * 30, 0, 1);
     const star = nearestStar(b);
     if (star) u.uL.value.copy(localOnBody(b, _tsL.copy(star.p).sub(b.p)));
+    // and the real sea
+    const sw = b.parts.sea && b.parts.sea.material.userData.wave;
+    if (sw) {
+      sw.uWN.value.copy(w.n);
+      sw.uWR.value = u.uR.value;
+      sw.uWW.value = u.uW.value * 1.6;
+      sw.uWBack.value = u.uBack.value;
+      const lap = w.t / TSU_LAP;
+      sw.uWH.value = w.seaH * Math.max(0, 1 - lap * 0.35) * clamp(w.t * 4, 0, 1);
+      // the flood drains back off the land as the waves die down (a world melted by the hit boils it away first)
+      sw.uWF.value = w.seaF * clamp(1 - (w.t - TSU_LAP * 1.6) / (TSU_SECONDS - TSU_LAP * 1.6), 0, 1) * clamp(w.t * 2, 0, 1);
+    }
   }
 }
 
