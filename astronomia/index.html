@@ -2667,7 +2667,8 @@ const _starBands = new Map();
 function starColourTemp(b) {
   const def = TYPES[b.type];
   let T = b.temp || def.temp || 5778;
-  if (!b.life && def.mass > 0) T *= Math.sqrt(clamp(b.m / def.mass, 1e-3, 1e3));
+  // (a temperature set by hand is the temperature, whatever the star weighs)
+  if (!b.life && !b.tempSet && def.mass > 0) T *= Math.sqrt(clamp(b.m / def.mass, 1e-3, 1e3));
   return clamp(T, 2000, 50000);
 }
 /*
@@ -2702,11 +2703,12 @@ const STAR_PAINT = {
 
 function starBand(b) {
   const def = TYPES[b.type];
-  if (b.kind === 'body' && def.surf === 'star' && STAR_PAINT[b.type]) return STAR_PAINT[b.type];
+  // a kind's own colour, unless the player has set the star's temperature: then that decides it
+  if (b.kind === 'body' && def.surf === 'star' && STAR_PAINT[b.type] && !b.tempSet) return STAR_PAINT[b.type];
   if (!def.star || def.surf !== 'star' || def.dead || def.brown || b.kind !== 'body') return null;
   const T = starColourTemp(b);
   // A painted ember (red dwarf) keeps its own colour while it is small and cool.
-  if (def.opts && def.opts.hot && T < 3600 && b.r / (R_SUN * R_EARTH) < 1) return null;
+  if (def.opts && def.opts.hot && T < 3600 && b.r / (R_SUN * R_EARTH) < 1 && !b.tempSet) return null;
   // Shared band objects, one per small step of temperature, so the per-frame
   // "has the band changed?" check only repaints when the colour really moves.
   const key = Math.round(Math.log(T) * 40);
@@ -17742,16 +17744,19 @@ function bindCustomise(b) {
       const t = Math.pow(10, parseFloat(ct.value));
       if (star) {
         b.temp = t;
+        b.tempSet = true;             // its colour follows this now, not its kind's
         updateLuminosity(b);
-        // A star's colour *is* its temperature, so recolour its light and glare
-        // to match rather than leaving them on the type's original value —
-        // unless it is one of the kinds with a colour of its own (STAR_PAINT).
-        if (STAR_PAINT[b.type]) { showT(); updateInspectorStats(); return; }
-        const c = kelvinToRGB(t);
-        if (b.lightColor) b.lightColor.setRGB(c[0] / 255, c[1] / 255, c[2] / 255);
-        const p = b.parts;
-        if (p && p.glow) p.glow.material.color.copy(b.lightColor);
-        if (p && p.halo) p.halo.material.color.copy(b.lightColor);
+        // A star's colour *is* its temperature: the surface, the corona, the
+        // glare and the light it casts all turn to match, and it brightens or
+        // dims as it heats or cools (luminosity goes as the fourth power).
+        applyStarBand(b);
+        if (!b.band) {
+          const c = kelvinToRGB(t);
+          if (b.lightColor) b.lightColor.setRGB(c[0] / 255, c[1] / 255, c[2] / 255);
+          const p = b.parts;
+          if (p && p.glow) p.glow.material.color.copy(b.lightColor);
+          if (p && p.halo) p.halo.material.color.copy(b.lightColor);
+        }
       } else {
         b.coreT = t;
       }
@@ -20956,7 +20961,7 @@ function saveUniverse() {
         p: [b.p.x, b.p.y, b.p.z], v: [b.v.x, b.v.y, b.v.z],
         // Everything the customise panel can change, so a rebuilt body comes
         // back exactly as it was left rather than as a factory one.
-        ct: b.coreT, tp: b.temp, rg: b.ringSpec, tn: b.tint, at: b.atm || undefined,
+        ct: b.coreT, tp: b.temp, ts: b.tempSet ? 1 : undefined, rg: b.ringSpec, tn: b.tint, at: b.atm || undefined,
         gw: b.ageGrow, gwt: b.ageGrowType, gc: b.ageCool, gh: b.bornHot,
         // A galaxy is saved as its shape, not as six thousand star positions —
         // the disc is rebuilt fresh on load. A collision in progress is lost.
@@ -21008,6 +21013,7 @@ function loadUniverse() {
     if (s.sc && s.sc.length) { b.scars = s.sc; b.scarCount = s.sn || s.sc.length; buildScars(b); }
     if (s.cl) { b.clumpAge = s.cl.age || 0; b.clumpLife = s.cl.life || 420; if (s.cl.t) b.temp = s.cl.t; }
     if (s.tp != null) { b.temp = s.tp; updateLuminosity(b); }
+    if (s.ts) { b.tempSet = true; applyStarBand(b); }
     // How far aging has already swollen it, so it doesn't swell all over again
     if (s.gw) { b.ageGrow = s.gw; b.ageGrowType = s.gwt; b.ageCool = s.gc || 1; b.bornHot = !!s.gh; }
     if (s.gx && b.kind === 'gal') {
