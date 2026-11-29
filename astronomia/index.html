@@ -1972,12 +1972,26 @@ const SURFACE = {
     const seed = (rng() * 1e6) | 0;
     const base = fbm(seed, 5, 3, 5);
     const dirt = fbm(seed + 12, 3, 2, 3);
+    // the ice's own texture, as the forests have theirs: patches of bright fresh
+    // frost and darker, bluer old ice, at two scales, so it reads as a frozen
+    // landscape and not a flat painted ball
+    const frost = fbm(seed + 77, 24, 12, 3), grain = fbm(seed + 78, 70, 35, 2);
     const hgtI = pixelPass(ctx, W, H, (u, v) => {
       const e = base(u, v);
       let c = ramp(o.pal || [[0, [176, 190, 208]], [0.5, [214, 228, 240]], [1, [246, 250, 255]]], e);
       const d = dirt(u, v);
       if (d < 0.4) c = mix(c, [148, 132, 118], (0.4 - d) * 1.1);
-      return c;
+      const f = frost(u, v), g = grain(u, v);
+      // light and shade across the ice fields
+      const k = 0.70 + 0.50 * f + 0.14 * (g - 0.5);
+      c = [c[0] * k, c[1] * k, c[2] * k];
+      // old, packed glacier ice: a clear deep blue, the world's own colour showing through
+      if (f < 0.5) c = mix(c, [Math.min(c[0], 96), Math.min(c[1], 150) * 0.95 + 20, 228], Math.min((0.5 - f) * 2.4, 0.78));
+      // fresh snow and frost: bright white
+      else if (f > 0.58) c = mix(c, [252, 254, 255], Math.min((f - 0.58) * 2.6, 0.8));
+      // frost crystals glinting in the snow
+      if (g > 0.74 && f > 0.5) c = mix(c, [255, 255, 255], (g - 0.74) * 3.2);
+      return [clamp(c[0], 0, 255), clamp(c[1], 0, 255), clamp(c[2], 0, 255)];
     }, (u, v) => base(u, v));
     cracks(ctx, W, H, rng, 34, [110, 140, 172], 1.6, false);
     cracks(ctx, W, H, rng, 12, [70, 96, 130], 2.6, false);
