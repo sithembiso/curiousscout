@@ -4159,7 +4159,16 @@ function advance(frameSeconds) {
   // accuracy, and at extreme time compression 64 passes over a full pool would
   // cost tens of milliseconds and stall the frame.
   if (parts.live > 0) {
-    const pSteps = Math.min(steps, P_MAX_STEPS);
+    frameEMA = lerp(frameEMA, frameSeconds, 0.1);
+    P_BUDGET = clamp(P_BUDGET * (frameEMA > 1 / 50 ? 0.9 : frameEMA < 1 / 58 ? 1.04 : 1), 6e4, 3e6);
+    /* And if even one pass a frame is too much for this machine (frames still
+       under 50 a second with the budget at its floor), the loose debris is
+       thinned: a share of it at random goes each slow frame, the rest carrying
+       its mass, until the game is back up to speed. Ring material and the gas
+       of supernova clouds are never thinned. */
+    if (frameEMA > 1 / 48 && P_BUDGET <= 6.5e4 && parts.live > 4000) thinDebris(0.03);
+    const affordable = Math.max(1, Math.floor(P_BUDGET / (parts.live * Math.max(pSources.length, 1))));
+    const pSteps = Math.min(steps, P_MAX_STEPS, affordable);
     const pdt = target / pSteps;
     for (let s = 0; s < pSteps; s++) stepParticles(pdt);
   }
@@ -5009,9 +5018,16 @@ function merge(a, b, vImp, vEsc, mark) {
   // like two worlds colliding, so scale by the impactor's share of the mass.
   const sev = clamp(vImp / Math.max(vEsc, 1e-9), 0, 2);
   const heft = clamp(Math.sqrt(b.m / mTot * 4), 0.1, 1);
-  const spray = clamp((sev - 0.5) * 0.1, 0, 0.09);
+  // (nothing lands slower than escape speed: gravity alone brings it in that fast)
+  const spray = clamp((Math.max(sev, 1) - 0.5) * 0.1, 0, 0.09);
   const ejectMass = b.m * spray;
-  const count = Math.round((150 + 150 * sev) * heft);
+  // (a planet-sized impactor, heft near 1, throws out the full FRAG_AVG; smaller ones far fewer)
+  /* A planet-sized impactor (Mars or bigger, landing on a world) throws out the
+     full FRAG_AVG; smaller ones fewer in proportion to their mass; and pieces of
+     wreckage running into one another only a few hundred, or the fragments of
+     one collision would each set off tens of thousands more. */
+  const planetHit = !(a.rubble && b.rubble) ? heft * heft * clamp(b.m / 0.107, 0, 1.5) : 0;
+  const count = Math.max(Math.round((150 + 150 * sev) * heft), planetHit > 0.002 ? fragCount(planetHit) : 0);
 
   // Move and grow the survivor FIRST, so the ejecta is placed clear of the
   // merged body's surface rather than inside it.
@@ -5040,7 +5056,7 @@ function merge(a, b, vImp, vEsc, mark) {
   // The vapour plume: more mass and more of it than the rubble, because at
   // these speeds rock does not chip, it boils — a bright cloud round the world.
   const gas = ejectMass > 0
-    ? gasEjecta(com, vel, Math.round(count * 2.2), ejectMass * 2.4, vEsc, visRadius(a),
+    ? gasEjecta(com, vel, Math.min(Math.round(count * 2.2), 6000), ejectMass * 2.4, vEsc, visRadius(a),
       { speed: 0.8, sizeMin: 18, sizeMax: 52, warm: true, aim: aim })
     : 0;
   // The plasma spray: sized by how hard the hit was, not by how much splashed,
@@ -5109,7 +5125,7 @@ function shatter(a, b, vImp) {
   // objects that pull on everything; the fine ejecta becomes thousands of test
   // particles. Every gram is accounted for out of mTot.
   const fine = mTot * 0.07;
-  const thrown = ejecta(com, vel, 430, fine, vEsc,
+  const thrown = ejecta(com, vel, fragCount(1), fine, vEsc,
     [255, 235, 195], [104, 90, 80], ra0, { speed: 1.35, sizeMin: 1.2, sizeMax: 7.5, aim: aim });
   // Two worlds hitting each other hard enough to break both of them apart put
   // far more energy in than it takes to vaporise rock, so the plume outweighs
@@ -13951,7 +13967,16 @@ function updateLights() {
  * from O(P²) into O(P × M), which is what makes thousands of them affordable.
  */
 
-const P_MAX = 20000;
+const P_MAX = 160000;          // room for a few planet-sized collisions' worth of fragments at once
+/* A collision between planets throws out about this many rock fragments
+   (give or take a third), and a smaller one fewer, in proportion. */
+const FRAG_AVG = 50000;
+const fragCount = (scale) => Math.round(FRAG_AVG * scale * rnd(0.7, 1.3));
+/* How much debris physics a frame can afford, in particle-steps. It is cut
+   back whenever frames run slower than 50 a second and let grow again when
+   there is time to spare, so tens of thousands of fragments never drag the
+   game below 50 fps: fewer substeps just make their paths a little coarser. */
+let P_BUDGET = 1.2e6, frameEMA = 1 / 60;
 const P_SOURCES = 6;          // only the heaviest bodies pull on debris
 const P_MAX_STEPS = 20;       // substep ceiling per frame, for the cost bound
 const P_CULL = 1.4e5;         // Gm — debris past this has left the system
@@ -14560,6 +14585,13 @@ function refreshSources() {
  * Integrate the debris with the same timestep as the planets. Symplectic Euler
  * (kick then drift) — one force evaluation per step, and stable for orbits.
  */
+function thinDebris(share) {
+  for (let k = 0; k < P_MAX; k++) {
+    if (!parts.on[k] || parts.keep[k] || parts.src[k] >= 0 || parts.wr[k] > 0 || Math.random() > share) continue;
+    killParticle(k);
+  }
+}
+
 function stepParticles(dt) {
   if (parts.live === 0) return;
   const src = pSources, ns = src.length;
