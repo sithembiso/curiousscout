@@ -8637,8 +8637,16 @@ const ATMO_FRAG = `
       float x = (p - pr) / max(1.0 - pr, 1e-3);
       rim = 2.2 * exp(-x * 1.8) * (1.0 - x * x);
     }
-    float lit = max(dot(normalize(vWN), normalize(uLight)), 0.0);
-    gl_FragColor = vec4(uColor, rim * (uStrength * (0.16 + 0.84 * lit) + uGlow));
+    float sd = dot(normalize(vWN), normalize(uLight));
+    float lit = max(sd, 0.0);
+    /* Along the line between day and night the light reaching the air has come
+       a long way through it, and only the reds and oranges are left: a band
+       of sunset round the planet. Past it, on the night side, the air goes
+       dark (it has no light of its own). */
+    float dusk = smoothstep(-0.18, 0.0, sd) * (1.0 - smoothstep(0.0, 0.32, sd));
+    vec3 col = mix(uColor, vec3(1.0, 0.46, 0.18), dusk * 0.75);
+    float day = smoothstep(-0.2, 0.15, sd);
+    gl_FragColor = vec4(col, rim * (uStrength * (0.03 + 0.97 * max(lit, dusk * 0.55)) * day + uGlow));
   }`;
 
 /* A star's photosphere. The one thing that makes a real star unmistakable is
@@ -9478,6 +9486,87 @@ function surfRadiusAt(b, dir) {
  */
 const GAS_T = { value: 0 };
 /*
+ * Eclipses: worlds cast real shadows on one another. A world's surface works
+ * out, for each point, how much of its star's disc is hidden behind the few
+ * bodies standing between it and the star, so a moon throws a black dot with
+ * a soft grey edge onto its planet (Io's shadow on Jupiter), and a moon
+ * passing behind its planet goes dark and comes out again. The light it gets
+ * from its star is cut by that much; the faint fill from elsewhere is not.
+ */
+const SHADOW_K = { value: 1 };           // the scale the picture is being drawn at (see renderFrame)
+const ECL_N = 4;
+function addEclipse(mat, b) {
+  const U = b.eclipse = {
+    uOcc: { value: Array.from({ length: ECL_N }, () => new THREE.Vector4()) },
+    uSunRel: { value: new THREE.Vector3(0, 0, 1e9) }, uSunR: { value: 0 }
+  };
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uOcc = U.uOcc; sh.uniforms.uSunRel = U.uSunRel; sh.uniforms.uSunR = U.uSunR; sh.uniforms.uShK = SHADOW_K;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEclRel;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEclRel = (modelMatrix * vec4(transformed, 1.0)).xyz - (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+      uniform vec4 uOcc[${ECL_N}]; uniform vec3 uSunRel; uniform float uSunR, uShK; varying vec3 vEclRel;
+      float eclipseLight() {
+        vec3 P = vEclRel / uShK;
+        vec3 toS = uSunRel - P; float dS = length(toS); vec3 L = toS / dS;
+        float aS = max(uSunR / dS, 1e-7);
+        float lit = 1.0;
+        for (int i = 0; i < ${ECL_N}; i++) {
+          vec4 o = uOcc[i];
+          if (o.w <= 0.0) continue;
+          vec3 toO = o.xyz - P; float dO = length(toO);
+          if (dot(toO, L) <= 0.0 || dO >= dS) continue;
+          float aO = o.w / dO;
+          vec3 n = toO / dO;
+          float th = atan(length(cross(n, L)), dot(n, L));
+          float full = min(1.0, (aO * aO) / (aS * aS));        // how much of the star it can cover
+          float over = 1.0 - smoothstep(abs(aO - aS), aS + aO, th);
+          lit *= 1.0 - full * over;
+        }
+        return lit;
+      }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      float eclF = eclipseLight();
+      reflectedLight.directDiffuse *= eclF;
+      reflectedLight.directSpecular *= eclF;`);
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '+ecl';
+}
+const _eS = new THREE.Vector3(), _eO = new THREE.Vector3();
+/** Which bodies stand between `b` and its star, close enough to the line to shadow it. */
+function updateEclipse(b) {
+  const U = b.eclipse, star = nearestStar(b);
+  if (!star) { U.uSunR.value = 0; for (const o of U.uOcc.value) o.w = 0; return; }
+  _eS.subVectors(star.p, b.p);
+  const dS = _eS.length();
+  if (!(dS > 0)) return;
+  U.uSunRel.value.copy(_eS);
+  const sR = visRadius(star);
+  U.uSunR.value = sR;
+  const L = _eS.clone().divideScalar(dS), rb = visRadius(b);
+  const picks = [];
+  for (const o of sim.bodies) {
+    if (o === b || o === star || !o.alive || o.kind !== 'body' || TYPES[o.type].star || o.noBeams) continue;
+    _eO.subVectors(o.p, b.p);
+    const along = _eO.dot(L);
+    if (along <= 0 || along >= dS) continue;
+    const ro = visRadius(o);
+    const perp = Math.sqrt(Math.max(_eO.lengthSq() - along * along, 0));
+    // its shadow (with the penumbra) must reach this world
+    if (perp > ro + rb + sR * along / dS * 1.2) continue;
+    picks.push([ro / along, o, ro]);
+  }
+  picks.sort((x, y) => y[0] - x[0]);
+  for (let i = 0; i < ECL_N; i++) {
+    const v = U.uOcc.value[i], pk = picks[i];
+    if (pk) { _eO.subVectors(pk[1].p, b.p); v.set(_eO.x, _eO.y, _eO.z, pk[2]); } else v.w = 0;
+  }
+}
+/*
  * A gas giant's storms are not painted into its clouds: they are a layer of
  * their own just above them, turning round the planet in one piece, so a
  * storm is carried whole however the bands beneath it slide past each other
@@ -9799,6 +9888,7 @@ function buildWorld(b, def, grp) {
   }
 
   if (GASSY_SURF.has(def.surf) && !photo && !def.star) swirlGas(mat, b);
+  if (!photo && !def.star) addEclipse(mat, b);
   const surf = new THREE.Mesh(geo, mat);
   grp.add(surf);
   b.parts.surf = surf;
@@ -15100,12 +15190,14 @@ function renderFrame() {
   // that overflows the graphics card's numbers and every frame slows to a crawl)
   const k = od < 1 ? Math.max(1, Math.min(1 / Math.max(od, 1e-30), 1e19 / Math.max(far, 1e-30))) : 1;
   scene.scale.setScalar(k);
+  SHADOW_K.value = k;
   scene.position.set(-view.origin.x * k, -view.origin.y * k, -view.origin.z * k);
   camera.position.copy(view.off).multiplyScalar(k);
   if (k !== 1) { camera.near = near * k; camera.far = far * k; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
   try { drawScene(holes); } finally {
     scene.scale.setScalar(1);
+    SHADOW_K.value = 1;
     scene.position.set(0, 0, 0);
     camera.position.copy(_camWorld);
     if (k !== 1) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
@@ -16206,7 +16298,9 @@ function updateVisuals(realDt, simDt) {
       if (icy && p.sea.material.map !== want) { p.sea.material.map = want; p.sea.material.needsUpdate = true; }
       p.sea.material.color.copy(waterColour(b)).lerp(want ? _white : WATER_ICE, frozen);
       p.sea.material.opacity = want ? lerp(0.92, 1, frozen) : 0.92;
-      p.sea.material.roughness = lerp(0.22, 0.78, frozen);
+      // calm open water is glassy: a tight bright sunglint, as Earth shows from orbit
+      p.sea.material.roughness = lerp(0.13, 0.78, frozen);
+      p.sea.material.metalness = lerp(0.12, 0.02, frozen);
       p.sea.rotation.y = b.rot;
     }
 
@@ -16217,6 +16311,7 @@ function updateVisuals(realDt, simDt) {
     if (!tiny && b.cloudKey) realise(b.cloudKey);
     if (p.city || (settings.movie && !tiny)) updateCities(b, px);
     if (b.type === 'sol_earth') { updateMountains(b, tiny); updateBorders(b, tiny); }
+    if (b.eclipse && !tiny) updateEclipse(b);
     if (p.surf) p.surf.visible = !tiny;
     if (p.cloud) p.cloud.visible = !tiny && px > 5;
     if (p.atmo) p.atmo.visible = !tiny && px > 4 && !!atmoOf(b);
