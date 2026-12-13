@@ -40,7 +40,6 @@ runs their start-up code.
 | `src/gfx/` | three.js scenes, materials, shaders, part models, per-frame drawing |
 | `src/ui/` | HUD, map, keyboard and mouse |
 | `src/audio.js`, `src/loop.js` | Engine sound, and the main loop |
-| `src/perf.js` | The performance overlay (F3), see below |
 | `src/three-setup.js` | Runs first: keeps three.js's old colour handling, and `LI`, the light-unit factor (see below) |
 
 ### Shared state
@@ -56,33 +55,6 @@ Modules mostly just declare things. Start-up work that touches other modules (wi
 buttons, first render) sits in an exported `init()` in each module, and `main.js` calls
 those in order once everything has loaded. Keep new start-up code there rather than at
 a module's top level, so modules never use each other before they've loaded.
-
-## Performance overlay
-
-Press **F3** in the game, or open it with `?perf` in the URL (`orbit-forge/?perf`), to show
-the profiler from `src/perf.js`. It stays on across reloads until you close it.
-
-- **Top line:** frames per second and average frame time, plus the worst frame and the
-  1% low over the last 5 seconds. In the graph, green bars are frames under 17 ms, yellow
-  under 33 ms and red slower. The blue part of each bar is time spent in our JavaScript.
-- **JS / GPU:** JavaScript time per frame and, where the browser exposes
-  `EXT_disjoint_timer_query_webgl2` (many desktop browsers hide it), GPU time. If frames are
-  slow but JS time is short, the panel says *waiting on GPU?*.
-- **Sections:** average and peak milliseconds for each timed section of the frame
-  (`sim`, `draw`, `hud`…), with sub-sections indented. *other* is untimed JS.
-- **Renderer:** draw calls, triangles, points, geometries, textures, shader programs, and
-  visible/total scene objects, all counted for the whole frame including shadow passes.
-- **Counters:** particles, debris, physics steps, time warp, pixel ratio. **spike** is the
-  worst frame of the last few seconds and the section that took longest in it.
-- **Copy** puts a text report (browser, screen, GPU name, all of the above) on the clipboard.
-  **Move** cycles the panel's corner; clicking **PERF** collapses it to the top two lines.
-  Clicks pass through the panel to the game.
-
-To time new code: `import { pb, pe, pc } from './perf.js'`, then `pb('draw.thing')` …
-`pe('draw.thing')`; a name with a dot shows under its parent. `pc('name', value)` adds a
-counter. When the panel is closed these calls return at once.
-
-Browsers round `performance.now()` to about 0.1 ms, so sections under that read as 0.
 
 ## three.js version notes
 

@@ -17,23 +17,6 @@ import { eva, evaCam } from '../surface/eva.js';
 import { rovA, rovCam, rovDraw, rovTh } from '../surface/rover.js';
 import { A_BM, A_BR, A_HM, A_HR, NI, NJ, PLC, PL_U, R3, SUN } from './scene.js';
 import { fdur, mapFocus } from '../ui/hud.js';
-import { expOff, expOn, gpuBeg, gpuEnd, pb, pc, pe, pexp } from '../perf.js';
-// switches in the performance panel (F3): each hides a feature from the 3D render
-const hide=o=>[o,'visible',false];
-pexp([
- {n:'3D clouds',objs:R=>[hide(R.cumulus),hide(R.cuQ)]},
- {n:'Cloud layer',objs:R=>[hide(R.cloud),...R.plan.filter(o=>o.cl).map(o=>hide(o.cl))]},
- {n:'Air glow',objs:R=>[hide(R.atm),hide(R.atmQ),...R.plan.map(o=>hide(o.ha))]},
- {n:'Shadows',objs:R=>[[R.sun,'castShadow',false]]},
- {n:'Smoke & sparks',objs:R=>[hide(R.smoke),hide(R.fire)]},
- {n:'Engine flames',objs:R=>[hide(R.flame),hide(R.core),hide(R.glow),...(R.sfl||[]).map(hide)]},
- {n:'Terra globe',objs:R=>[hide(R.tS)]},
- {n:'Ground patch',objs:R=>[hide(R.patch)]},
- {n:'Launch site',objs:R=>[hide(R.site)]},
- {n:'Other worlds',objs:R=>[hide(R.mG),hide(R.star),...R.plan.map(o=>hide(o.g))]},
- {n:'Rocket',objs:R=>[hide(R.shipC),hide(R.debG)]},
- {n:'Stars & sun',objs:R=>[hide(R.stars),hide(R.sunS)]},
-]);
 
 // The whole globe of the world you're near, drawn under the ground patch
 const globeOf=B=>B===T?R3.tS:B===M?R3.mS:(R3.plan.find(o=>o.b===B)||{g:{children:[]}}).g.children[0];
@@ -44,10 +27,10 @@ function updPatch(B){const P=R3.patch,alt=Math.hypot(S.rx,S.ry)-B.R;for(const b 
  // Each frame only its position and turn are set.
  const lon0=phi-sp,U=P.userData;
  if(U.B!==B||Math.abs(span/U.span-1)>.05||Math.abs(Math.atan2(Math.sin(lon0-U.lon),Math.cos(lon0-U.lon)))*Math.cos(ps0)>span*.05||Math.abs(ps0-U.ps)>span*.05){
-  pb('draw.patchbuild');const g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,c0=Math.cos(ps0),cx0=Math.cos(lon0)*c0*B.R,cy0=Math.sin(lon0)*c0*B.R,cz0=Math.sin(ps0)*B.R;let k=0;
+  const g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,c0=Math.cos(ps0),cx0=Math.cos(lon0)*c0*B.R,cy0=Math.sin(lon0)*c0*B.R,cz0=Math.sin(ps0)*B.R;let k=0;
   for(let j=0;j<NJ;j++){const v=j/(NJ-1)*2-1,ps=ps0+span*v*Math.abs(v),cp=Math.cos(ps),sz=Math.sin(ps);
    for(let i=0;i<NI;i++){const u=i/(NI-1)*2-1,lt=lon0+span*u*Math.abs(u),dx=Math.cos(lt)*cp,dy=Math.sin(lt)*cp;pos[k]=B.R*dx-cx0;pos[k+1]=B.R*dy-cy0;pos[k+2]=B.R*sz-cz0;nor[k]=dl[k]=dx;nor[k+1]=dl[k+1]=dy;nor[k+2]=dl[k+2]=sz;k+=3}}
-  g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true;g.computeBoundingSphere();Object.assign(U,{B,span,lon:lon0,ps:ps0,c:[cx0,cy0,cz0]});pe('draw.patchbuild')}
+  g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true;g.computeBoundingSphere();Object.assign(U,{B,span,lon:lon0,ps:ps0,c:[cx0,cy0,cz0]});}
  const cs=Math.cos(sp),sn=Math.sin(sp),[qx,qy,qz]=U.c;P.position.set(ox+cs*qx-sn*qy,oy+sn*qx+cs*qy,qz);P.rotation.set(0,0,sp);
  // When the patch reaches past the horizon the globe is hidden under it, but the GPU would still shade every
  // pixel of it (the log depth buffer stops it skipping hidden pixels), so don't draw it.
@@ -96,13 +79,13 @@ function bandRanges(sc,cam){bandL.length=0;sc.updateMatrixWorld();cam.updateMatr
 function renderBands(r,sc,cam){const n0=cam.near,f0=cam.far,K=Math.log(f0/n0),np=Math.max(1,Math.ceil(K/Math.log(BAND)));
  r.state.buffers.depth.setMask(true);// clear() and the shadow pass leave depth writes as the last material set them: off after the transparent layers
  if(np===1){r.render(sc,cam);return}
- bandRanges(sc,cam);let hid=0;
+ bandRanges(sc,cam);
  const ac=r.autoClear,su=r.shadowMap.autoUpdate,bg=sc.background;
  for(let i=np-1;i>=0;i--){const bn=n0*Math.exp(K*i/np),bf=n0*Math.exp(K*(i+1)/np);cam.near=bn;cam.far=bf*(i<np-1?1.001:1);cam.updateProjectionMatrix();
   if(i<np-1){r.autoClear=false;r.state.buffers.depth.setMask(true);r.clearDepth();r.shadowMap.autoUpdate=false;sc.background=null}// a colour background would clear the bands already drawn// shadows were drawn with the first band
-  for(let j=0;j<bandL.length;j+=3){const o=bandL[j],v=(bandL[j+1]<=bf&&bandL[j+2]>=bn)||(i===np-1&&o.castShadow);o.visible=v;if(!v)hid++}// shadow casters stay in the first band: the shadow map is drawn there
+  for(let j=0;j<bandL.length;j+=3){const o=bandL[j],v=(bandL[j+1]<=bf&&bandL[j+2]>=bn)||(i===np-1&&o.castShadow);o.visible=v;}// shadow casters stay in the first band: the shadow map is drawn there
   r.render(sc,cam)}
- for(let j=0;j<bandL.length;j+=3)bandL[j].visible=true;pc('band skips',hid);
+ for(let j=0;j<bandL.length;j+=3)bandL[j].visible=true;
  cam.near=n0;cam.far=f0;cam.updateProjectionMatrix();r.autoClear=ac;r.shadowMap.autoUpdate=su;sc.background=bg}
 // The first look at the map, another world or the cabin used to freeze while its shaders compiled (slow on
 // Windows, where ANGLE turns each one into Direct3D). 1.5 s after flight starts (clear of the launch itself), compile everything in the
@@ -138,7 +121,7 @@ export function draw(){if(warmT>=0){const t=performance.now();if(!warmT)warmT=t;
   const u=R.glow.material.uniforms;u.uT.value=tt;u.uK.value=k;u.uDia.value=0;u.uL.value=4}
  for(const d of GS.debris){if(!d.mesh){d.mesh=d.shell?shellHalf(d.shell):rocketGroup(d.st);R.debG.add(d.mesh)}const b=bpos(d.body,GS.t);d.mesh.position.set(b[0]+d.rx-sx,b[1]+d.ry-sy,0);d.mesh.rotation.set(0,0,d.ang-PI/2)}
  for(const m of [...R.debG.children])if(!GS.debris.some(d=>d.mesh===m)){R.debG.remove(m);disposeG(m)}
- pb('draw.particles');fillP(R.smoke,GS.fx.filter(p=>!p.add),sx,sy);fillP(R.fire,GS.fx.filter(p=>p.add),sx,sy);pe('draw.particles');const ps=h/(2*Math.tan(R.cam.fov*PI/360))*R.r.getPixelRatio();R.smoke.material.uniforms.uScale.value=R.fire.material.uniforms.uScale.value=ps;
+ fillP(R.smoke,GS.fx.filter(p=>!p.add),sx,sy);fillP(R.fire,GS.fx.filter(p=>p.add),sx,sy);const ps=h/(2*Math.tan(R.cam.fov*PI/360))*R.r.getPixelRatio();R.smoke.material.uniforms.uScale.value=R.fire.material.uniforms.uScale.value=ps;
  const cam=R.cam;if(R.rk){const pi=GS.stack.findIndex(q=>q.id==='pod');R.rk.children.forEach((c,i)=>{c.visible=c.userData.shell?!(GS.iva&&!GS.map):!(GS.iva&&!GS.map&&i<=pi)})}
  if(R.evaG)R.evaG.visible=false;rovDraw(R);if(rovA&&!GS.map&&!S.dead&&R.rovG&&R.rovG.visible)rovCam(R);else if(eva&&!GS.map&&!S.dead&&R.evaG)evaCam(R,w,h,ux,uy,rr);else if(GS.iva&&!GS.map&&!S.dead&&IVA)ivaCams(R,w,h,sunAt(sx,sy,0),.5);else if(!GS.map&&GS.rcam>0&&!S.dead&&shipCam(R)){}else if(!GS.map){cam.fov=50;{const mn=(1.5-alt)/GS.camD;if(!B.star&&Math.sin(GS.camP)<mn)GS.camP=Math.asin(clamp(mn,-1,1))}// keep the camera above the ground
  const ex=uy,ey=-ux,cp=Math.cos(GS.camP),spp=Math.sin(GS.camP);cam.position.set(GS.camD*(cp*Math.sin(GS.camY)*ex+spp*ux),GS.camD*(cp*Math.sin(GS.camY)*ey+spp*uy),GS.camD*cp*Math.cos(GS.camY));cam.up.set(ux,uy,0);cam.lookAt(0,0,0)}
@@ -159,12 +142,12 @@ export function draw(){if(warmT>=0){const t=performance.now();if(!warmT)warmT=t;
   for(const o of R.plan)if(o.cl){const ins=B===ZIN&&alt<42000&&!GS.map;o.cl.material.uniforms.uAlpha.value=ins?.9:.97;o.cl.material.side=ins?THREE.BackSide:THREE.FrontSide}}
  const outside=calt>=69000||GS.map;R.atm.material.side=outside?THREE.FrontSide:THREE.BackSide;R.atm.renderOrder=outside?5:2;R.atm.material.uniforms.uCenter.value.set(tp[0]-sx,tp[1]-sy,0);
  R.cloud.visible=B===T&&(GS.map||calt>0);const cu=R.cloud.material.uniforms;cu.uT.value=GS.t;cu.uSunC.value.setRGB(2.4*gS[0],2.4*gS[1],2.4*gS[2]);cu.uAmb.value.setRGB(.008+.3*skyK,.01+.34*skyK,.014+.4*skyK);
- pb('draw.clouds');updCumulus(R,cw,tp,sx,sy,camSun,skyK,gS);pe('draw.clouds');if(GS.iva&&IVA)IVA.sc.children.find(o=>o.isHemisphereLight).intensity=(.08+.3*skyK)*LI;
+ updCumulus(R,cw,tp,sx,sy,camSun,skyK,gS);if(GS.iva&&IVA)IVA.sc.children.find(o=>o.isHemisphereLight).intensity=(.08+.3*skyK)*LI;
  for(const P of[R.smoke,R.fire]){const u=P.material.uniforms;u.uSunC.value.setRGB(3*shipSun[0],3*shipSun[1],3*shipSun[2]);u.uAmb.value.setRGB(.05+.35*skyK,.055+.4*skyK,.06+.48*skyK)}
  R.site.visible=B===T&&alt<40000&&!GS.map;R.stars.material.opacity=clamp(1-rho*3-csun*rho*8,0,1)*(GS.map?1:.85);R.stars.position.copy(cam.position);
  const sd=1e7;R.sunS.position.set(cam.position.x+SUN.x*sd,cam.position.y+SUN.y*sd,cam.position.z+SUN.z*sd);R.sunS.scale.setScalar(sd*.12);R.sunS.material.color.setRGB(6*camSun[0]+.001,5.6*camSun[1]+.001,5*camSun[2]+.001);R.sunS.visible=csun>0&&!GS.map;
- R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);cloudsHalf(R,cam);atmHalf(R,cam,tp);renderBands(R.r,R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.state.buffers.depth.setMask(true);R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
- pb('draw.overlay2d');
+ R.r.toneMappingExposure=GS.map?1:.9;updPatch(B);cloudsHalf(R,cam);atmHalf(R,cam,tp);renderBands(R.r,R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.state.buffers.depth.setMask(true);R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}
+ 
  let w2,h2;[GS.ctx,w2,h2]=fit($('#fc'));GS.W=w2;GS.H=h2;GS.ctx.clearRect(0,0,GS.W,GS.H);
  if(GS.map&&!S.dead){const bb=bpos(B,GS.t),el=elems(S.rx,S.ry,S.vx,S.vy,B.mu),lim=B.par?B.soi:1e13,OC='#8fd0ff',PC='#f0b46a',NC='#ff9a5a',pxm=GS.H/(2*Math.tan(R.cam.fov*PI/360)*GS.mapD);GS.MAPHIT=[];
   for(const b of BODIES){if(!b.par)continue;const pp=bpos(b.par,GS.t),bp=bpos(b,GS.t);if(b.a*pxm<8)continue;ringW(pp[0],pp[1],b.a,b===GS.TGT?'rgba(255,214,120,.5)':'rgba(255,255,255,.14)');if(b.soi*pxm>10)ringW(bp[0],bp[1],b.soi,'rgba(200,205,215,.28)',[4,6])}
@@ -184,7 +167,7 @@ export function draw(){if(warmT>=0){const t=performance.now();if(!warmT)warmT=t;
    if(rp<80){GS.ctx.fillStyle=b===GS.TGT?'#ffd678':'rgba(230,235,245,.85)';GS.ctx.font='600 12px "Barlow Semi Condensed",sans-serif';GS.ctx.textAlign='left';GS.ctx.fillText(b.name.toUpperCase()+(b===GS.TGT?' · TARGET':''),q[0]+Math.max(8,rp+5),q[1]+4)}}
   const q=ts(sx,sy);if(q){GS.ctx.strokeStyle='#ffffff';GS.ctx.lineWidth=1.5;GS.ctx.beginPath();GS.ctx.moveTo(q[0],q[1]-7);GS.ctx.lineTo(q[0]+6,q[1]+5);GS.ctx.lineTo(q[0]-6,q[1]+5);GS.ctx.closePath();GS.ctx.stroke()}
   if(!S.landed&&!S.node){GS.ctx.fillStyle='rgba(220,226,235,.7)';GS.ctx.font='13px "Barlow Semi Condensed",sans-serif';GS.ctx.textAlign='center';GS.ctx.fillText('Click your orbit to plan a maneuver · click a world to target it · scroll to zoom out to the whole system',GS.W/2,GS.H-90)}}
- drawDial();pe('draw.overlay2d')}
+ drawDial();}
 function drawDial(){const cv=$('#dial'),c=cv.getContext('2d'),D=cv.width/2,R=D*.86;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);const cx=D,cy=D;
  const bz=c.createRadialGradient(cx,cy-D*.3,D*.2,cx,cy,D);bz.addColorStop(0,'#3a3e45');bz.addColorStop(1,'#15171b');c.fillStyle=bz;c.beginPath();c.arc(cx,cy,D-1,0,7);c.fill();
  c.save();c.beginPath();c.arc(cx,cy,R,0,7);c.clip();
