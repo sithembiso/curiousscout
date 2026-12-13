@@ -55,7 +55,7 @@ void main(){
  if(tf<0.)discard;float fd=uFogD*tf*1000.,ff=1.-exp(-fd*fd);S=mix(S,uFogC*(1.-Tr),ff);
  gl_FragColor=vec4(S,1.-Tr);
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`})}
 export function updCumulus(R,cw,tp,sx,sy,camSunC,skyK,gS){const C=R.cumulus;if(!C)return;const B=S.body,cpx=cw.x-(tp[0]-sx),cpy=cw.y-(tp[1]-sy),ck=Math.hypot(cpx,cpy,cw.z)/1000-T.R/1000;
  C.visible=B===T||GS.map;if(!C.visible)return;const u=C.material.uniforms;u.uCenter.value.set(tp[0]-sx,tp[1]-sy,0);u.uRot.value=T.spin*GS.t;u.uT.value=GS.t;

@@ -41,6 +41,7 @@ runs their start-up code.
 | `src/ui/` | HUD, map, keyboard and mouse |
 | `src/audio.js`, `src/loop.js` | Engine sound, and the main loop |
 | `src/perf.js` | The performance overlay (F3), see below |
+| `src/three-setup.js` | Runs first: keeps three.js's old colour handling, and `LI`, the light-unit factor (see below) |
 
 ### Shared state
 
@@ -82,3 +83,18 @@ To time new code: `import { pb, pe, pc } from './perf.js'`, then `pb('draw.thing
 counter. When the panel is closed these calls return at once.
 
 Browsers round `performance.now()` to about 0.1 ms, so sections under that read as 0.
+
+## three.js version notes
+
+Orbit Forge uses three.js 0.187 (upgraded from 0.149). The look was tuned on 0.149, so:
+
+- `THREE.ColorManagement.enabled = false` (in `src/three-setup.js`): hex colours are used
+  as-is, as before. Shaders that want linear colours call `convertSRGBToLinear()` themselves.
+- Lights use the new physical units. Create every light as `LI * <old intensity>`
+  (`LI = Math.PI`, from `src/three-setup.js`), including intensities set each frame.
+  Lamps (point and spot lights) also fade differently now; see the notes in `src/crew/cabin.js`.
+- The flight sky map lights things more than it used to (three now filters it with GGX),
+  so `scene.environmentIntensity` is 0.75 and the Terra and Selene globes get none.
+- `renderer.clear()` and the shadow pass don't turn depth writes back on. Set
+  `renderer.state.buffers.depth.setMask(true)` before clearing depth by hand.
+- three now skips off-screen `InstancedMesh`es itself, using their instances.

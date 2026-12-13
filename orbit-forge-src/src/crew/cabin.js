@@ -1,4 +1,5 @@
 // The crew and the cabin view
+import { LI } from '../three-setup.js';
 import * as THREE from 'three';
 import { GS } from '../state.js';
 import { $, PI } from '../util.js';
@@ -24,7 +25,7 @@ function cabinTex(){const W2=1024,H2=512,col=document.createElement('canvas'),al
  a.fillStyle='#fff';a.fillRect(0,0,W2,H2);
  const win=(u,v,w,h)=>{const x=u*W2,y=(1-v)*H2;c.fillStyle='#202226';c.beginPath();c.roundRect(x-w/2-14,y-h/2-14,w+28,h+28,22);c.fill();c.fillStyle='#55585e';c.beginPath();c.roundRect(x-w/2-6,y-h/2-6,w+12,h+12,18);c.fill();a.fillStyle='#000';a.beginPath();a.roundRect(x-w/2,y-h/2,w,h,14);a.fill()};
  win(.5-.07,.72,62,74);win(.5+.07,.72,62,74);win(0,.52,90,90);win(1,.52,90,90);win(.25,.4,70,60);win(.75,.4,70,60);
- const m=new THREE.CanvasTexture(col),am=new THREE.CanvasTexture(al);m.encoding=THREE.sRGBEncoding;m.anisotropy=8;return[m,am]}
+ const m=new THREE.CanvasTexture(col),am=new THREE.CanvasTexture(al);m.colorSpace=THREE.SRGBColorSpace;m.anisotropy=8;return[m,am]}
 function panelCanvas(){const c=document.createElement('canvas');c.width=1024;c.height=400;return c}
 function drawPanel(pc,lines){const c=pc.getContext('2d'),W2=pc.width,H2=pc.height;c.setTransform(-1,0,0,1,W2,0);c.fillStyle='#2b2d31';c.fillRect(0,0,W2,H2);c.fillStyle='rgba(255,255,255,.04)';for(let x=0;x<W2;x+=8)c.fillRect(x,0,1,H2);
  for(let r=0;r<3;r++)for(let i=0;i<22;i++){const x=24+i*44,y=r===0?22:r===1?318:360;c.fillStyle='#1a1b1e';c.fillRect(x,y,28,22);c.fillStyle=(i*7+r*3)%5===0?'#b33':'#c8c8c4';c.fillRect(x+10,y+3,8,12)}
@@ -45,13 +46,14 @@ function initIVA(){const sc=new THREE.Scene(),[cm,am]=cabinTex(),R0=1.95;
  const wall=new THREE.Mesh(new THREE.LatheGeometry([[R0,0],[R0*.99,.35],[R0*.8,.95],[R0*.6,1.55],[R0*.44,2.1],[.78,2.55]].map(([r,y])=>new THREE.Vector2(r,y)),64),new THREE.MeshStandardMaterial({map:cm,alphaMap:am,alphaTest:.5,side:THREE.BackSide,roughness:.85}));wall.castShadow=wall.receiveShadow=true;sc.add(wall);
  const floor=new THREE.Mesh(new THREE.CircleGeometry(R0,48),mat('#4a4c50',{roughness:.9}));floor.rotation.x=-PI/2;floor.position.y=.02;floor.receiveShadow=true;sc.add(floor);
  const roof=new THREE.Mesh(new THREE.CircleGeometry(.8,32),mat('#2c2e32',{roughness:.7,metalness:.4}));roof.rotation.x=PI/2;roof.position.y=2.54;sc.add(roof);
- const pc=panelCanvas(),pt=new THREE.CanvasTexture(pc);pt.encoding=THREE.sRGBEncoding;const pm=new THREE.MeshStandardMaterial({map:pt,emissiveMap:pt,emissive:'#ffffff',emissiveIntensity:.55,roughness:.55,metalness:.2}),pb=mat('#26282c',{roughness:.6,metalness:.4});
+ const pc=panelCanvas(),pt=new THREE.CanvasTexture(pc);pt.colorSpace=THREE.SRGBColorSpace;const pm=new THREE.MeshStandardMaterial({map:pt,emissiveMap:pt,emissive:'#ffffff',emissiveIntensity:.55,roughness:.55,metalness:.2}),pb=mat('#26282c',{roughness:.6,metalness:.4});
  const panel=new THREE.Mesh(new THREE.BoxGeometry(2.5,.07,.98),[pb,pb,pb,pm,pb,pb]);panel.position.set(0,1.62,.12);panel.rotation.x=-.35;panel.castShadow=panel.receiveShadow=true;sc.add(panel);
  const strut=(x,z)=>{const s=new THREE.Mesh(cyl(.03,.03,1.5,8),mat('#5d6168',{metalness:.8,roughness:.4}));s.position.set(x,.8,z);sc.add(s)};strut(-1.15,.5);strut(1.15,.5);
  const crew=CREW.map((c,i)=>{const a=astronaut(i?'#d6d2c8':'#d9d5cc',c.look);a.position.x=c.x;sc.add(a);return a});const me=astronaut('#d4d0c6');me.userData.head.visible=false;sc.add(me);
  for(const x of[-.9,0,.9]){const cu=new THREE.Mesh(new THREE.BoxGeometry(.6,.1,1.5),mat('#3b3d42',{roughness:.8}));cu.position.set(x,.44,.1);cu.receiveShadow=true;sc.add(cu);const fr=new THREE.Mesh(new THREE.BoxGeometry(.66,.05,1.6),mat('#6b6f76',{metalness:.8,roughness:.4}));fr.position.set(x,.37,.1);sc.add(fr)}
- const sun=new THREE.DirectionalLight('#ffffff',2.1);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-2.6,right:2.6,top:2.6,bottom:-2.6,near:.1,far:12});sun.shadow.bias=-.001;sun.shadow.normalBias=.02;sc.add(sun,sun.target);
- const flood=new THREE.PointLight('#ffe2b8',1.1,6,2);flood.position.set(0,2.2,-.4);const flood2=new THREE.PointLight('#dfe8ff',.5,5,2);flood2.position.set(0,1.2,1.2);sc.add(flood,flood2,new THREE.HemisphereLight('#8ea6c8','#2b2a28',.12));
+ const sun=new THREE.DirectionalLight('#ffffff',2.1*LI);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-2.6,right:2.6,top:2.6,bottom:-2.6,near:.1,far:12});sun.shadow.bias=-.001;sun.shadow.normalBias=.02;sc.add(sun,sun.target);
+ // three 0.155+ lamps fade as 1/d^decay inside their range, not (1-d/range)^decay: decay 1 at about 0.56x strength matches the old cabin brightness
+ const flood=new THREE.PointLight('#ffe2b8',.62*LI,6,1);flood.position.set(0,2.2,-.4);const flood2=new THREE.PointLight('#dfe8ff',.28*LI,5,1);flood2.position.set(0,1.2,1.2);sc.add(flood,flood2,new THREE.HemisphereLight('#8ea6c8','#2b2a28',.12*LI));
  const cam=new THREE.PerspectiveCamera(72,1,.03,40);IVA={sc,cam,sun,crew,me,panel,pc,pt,pAge:0,talk:-1,talkT:0,look:CREW.map(()=>({y:0,p:0,ty:0,tp:0,t:0}))}}
 const _q=new THREE.Quaternion();
 const _q2=new THREE.Quaternion();
@@ -65,7 +67,7 @@ export function ivaCams(R,w,h,shipSun,skyK){const po=podOffset();if(po==null){GS
  _q.copy(IVA_BASE).multiply(_q2.setFromEuler(_e.set(GS.ivaP+jy,GS.ivaY+jx,0,'YXZ')));const C=IVA.cam;C.quaternion.copy(_q);C.position.set(0,.86,-.48);C.aspect=w/h;C.updateProjectionMatrix();
  R.cam.fov=72;R.cam.position.set(-sa*po,ca*po,0);R.cam.quaternion.copy(_q2.setFromAxisAngle(new THREE.Vector3(0,0,1),a)).multiply(_q);R.cam.updateProjectionMatrix();
  const sl=new THREE.Vector3(SUN.x*ca+SUN.y*sa,-SUN.x*sa+SUN.y*ca,SUN.z);IVA.sun.position.copy(sl).multiplyScalar(6);IVA.sun.color.setRGB(shipSun[0],shipSun[1],shipSun[2]);
- IVA.sc.children.find(o=>o.isHemisphereLight).intensity=.08+.3*skyK;
+ IVA.sc.children.find(o=>o.isHemisphereLight).intensity=(.08+.3*skyK)*LI;
  const tt=performance.now()/1000,NE=needs();IVA.crew.forEach((g,i)=>{const L=IVA.look[i],U=g.userData,id=CREW[i].id,c=NE[id],sd=Math.sign(CREW[i].x),zz=c.z,eat=c.eat>tt,talk=IVA.talk===i||(IVA.tu&&IVA.tu[id]>tt),att=talk||(IVA.attn||0)>tt;
   if(tt>L.t){L.t=tt+(c.s>.5?.6:2)+Math.random()*(c.s>.5?1:4);L.ty=(Math.random()-.5)*.9;L.tp=(Math.random()-.5)*.4;L.ey=(Math.random()-.5)*.5;L.ep=(Math.random()-.5)*.3}
   if(att){L.ty=sd*.75;L.tp=.12;L.ey=sd*.45;L.ep=.1}if(zz){L.ty=sd*.35;L.tp=-.15}

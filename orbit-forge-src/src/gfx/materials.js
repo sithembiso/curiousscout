@@ -76,7 +76,7 @@ export const MATS={};
 export const SUNK={value:THREE?new THREE.Color(1,1,1):null};
 function sunInject(sh){sh.uniforms.uSunK=SUNK;sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSunK;').replace('#include <lights_fragment_begin>',THREE.ShaderChunk.lights_fragment_begin.replace(/RE_Direct\( directLight/g,'directLight.color*=uSunK;RE_Direct( directLight'))}
 export function mat(col,o={}){const k=col+JSON.stringify(o);if(MATS[k])return MATS[k];const p=Object.assign({color:col,roughness:.42,metalness:.15},o);if(p.tex){p.map=texs()[p.tex];delete p.tex}
- const m=new THREE.MeshStandardMaterial(p);m.onBeforeCompile=sunInject;if(p.map&&p.map!==TEX.bell)m.map.encoding=THREE.sRGBEncoding;return MATS[k]=m}
+ const m=new THREE.MeshStandardMaterial(p);m.onBeforeCompile=sunInject;if(p.map&&p.map!==TEX.bell)m.map.colorSpace=THREE.SRGBColorSpace;return MATS[k]=m}
 export const cyl=(a,b,h,s=48)=>new THREE.CylinderGeometry(a,b,h,s);
 export function cylT(a,b,h,s=48){const g=cyl(a,b,h,s),uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*3,uv.getY(i)*h/1.6);return g}
 export const lathe=pts=>new THREE.LatheGeometry(pts.map(([r,y])=>new THREE.Vector2(r,y)),48);

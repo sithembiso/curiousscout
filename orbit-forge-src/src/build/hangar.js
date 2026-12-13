@@ -1,4 +1,5 @@
 // The hangar: parts palette, drag and drop, the 3D bay and the build screen UI
+import { LI } from '../three-setup.js';
 import * as THREE from 'three';
 import { GS } from '../state.js';
 import { $, PI, clamp, store } from '../util.js';
@@ -15,7 +16,7 @@ import { envK } from '../gfx/draw.js';
 
 let ICON=null;
 function prev(cv,id){if(!THREE)return;if(!ICON){const r=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});setupR(r);r.shadowMap.enabled=false;const sc=new THREE.Scene();sc.environment=studioEnv(r);
-  const d=new THREE.DirectionalLight('#ffffff',2.2);d.position.set(3,4,5);sc.add(d,new THREE.AmbientLight('#ffffff',.25));ICON={r,sc,cam:new THREE.OrthographicCamera(-1,1,1,-1,-50,50)}}
+  const d=new THREE.DirectionalLight('#ffffff',2.2*LI);d.position.set(3,4,5);sc.add(d,new THREE.AmbientLight('#ffffff',.25*LI));ICON={r,sc,cam:new THREE.OrthographicCamera(-1,1,1,-1,-50,50)}}
  const P=PARTS[id],m=partMesh(id);animDep({userData:{anim:(()=>{const a=[];m.traverse(o=>{if(o.userData.dep)a.push(o)});return a})()}},1,1,false);m.rotation.y=.55;m.rotation.x=.18;ICON.sc.add(m);m.updateMatrixWorld(true);const bx=new THREE.Box3().setFromObject(m),bc=bx.getCenter(new THREE.Vector3()),bs=bx.getSize(new THREE.Vector3()),asp=cv.width/cv.height,ext=Math.max(bs.x/asp,bs.y)*.56,cam=ICON.cam;
  cam.left=-ext*asp;cam.right=ext*asp;cam.top=ext;cam.bottom=-ext;cam.position.set(bc.x,bc.y,10);cam.updateProjectionMatrix();ICON.r.setSize(cv.width,cv.height,false);ICON.r.setClearColor(0,0);ICON.r.render(ICON.sc,cam);
  const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);c.drawImage(ICON.r.domElement,0,0,cv.width,cv.height);ICON.sc.remove(m);disposeG(m)}
@@ -25,14 +26,14 @@ const bay3={};
 export const bayRenderer=()=>bay3.r,bayScene=()=>bay3.sc;
 const TILT=.13;
 export function initBay3(){const r=new THREE.WebGLRenderer({canvas:$('#bay3'),antialias:true});setupR(r);r.setClearColor('#0b0d10');const sc=new THREE.Scene();sc.environment=studioEnv(r);
- const T_=texs(),conc=T_.concrete.clone();conc.needsUpdate=true;conc.repeat.set(30,30);conc.encoding=THREE.sRGBEncoding;
+ const T_=texs(),conc=T_.concrete.clone();conc.needsUpdate=true;conc.repeat.set(30,30);conc.colorSpace=THREE.SRGBColorSpace;
  const floor=new THREE.Mesh(new THREE.PlaneGeometry(240,240),new THREE.MeshStandardMaterial({map:conc,roughness:.85,metalness:0}));floor.rotation.x=-PI/2;floor.receiveShadow=true;
- const wallT=T_.facade.clone();wallT.needsUpdate=true;wallT.repeat.set(6,2);wallT.encoding=THREE.sRGBEncoding;const wall=new THREE.Mesh(new THREE.PlaneGeometry(240,90),new THREE.MeshStandardMaterial({map:wallT,color:'#55585e',roughness:.8}));wall.position.set(0,45,-45);wall.receiveShadow=true;
+ const wallT=T_.facade.clone();wallT.needsUpdate=true;wallT.repeat.set(6,2);wallT.colorSpace=THREE.SRGBColorSpace;const wall=new THREE.Mesh(new THREE.PlaneGeometry(240,90),new THREE.MeshStandardMaterial({map:wallT,color:'#55585e',roughness:.8}));wall.position.set(0,45,-45);wall.receiveShadow=true;
  const pad=new THREE.Group(),deck=new THREE.Mesh(new THREE.BoxGeometry(12,1.2,9),mat('#3a3d42',{metalness:.6,roughness:.5}));deck.position.y=-.6;deck.receiveShadow=deck.castShadow=true;pad.add(deck);
  for(const[x,z]of[[-5,-3.5],[5,-3.5],[-5,3.5],[5,3.5]]){const l=new THREE.Mesh(cyl(.25,.25,2.2,12),mat('#2b2e33',{metalness:.7}));l.position.set(x,-1.7,z);l.castShadow=true;pad.add(l)}
- const key=new THREE.SpotLight('#fff1dc',3.2,0,.55,.6,1.6);key.position.set(18,40,30);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.bias=-.0004;key.shadow.normalBias=.03;
- const fill=new THREE.SpotLight('#c9dcff',.35,0,.7,.8,1.6);fill.position.set(-26,18,22);const rim=new THREE.SpotLight('#ffffff',2.2,0,.5,.6,1.6);rim.position.set(-6,30,-30);
- sc.add(floor,wall,pad,key,key.target,fill,fill.target,rim,rim.target,new THREE.HemisphereLight('#9aa4b4','#2a2622',.25));
+ const key=new THREE.SpotLight('#fff1dc',3.2*LI,0,.55,.6,0);key.position.set(18,40,30);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.bias=-.0004;key.shadow.normalBias=.03;
+ const fill=new THREE.SpotLight('#c9dcff',.35*LI,0,.7,.8,0);fill.position.set(-26,18,22);const rim=new THREE.SpotLight('#ffffff',2.2*LI,0,.5,.6,0);rim.position.set(-6,30,-30);
+ sc.add(floor,wall,pad,key,key.target,fill,fill.target,rim,rim.target,new THREE.HemisphereLight('#9aa4b4','#2a2622',.25*LI));
  const cam=new THREE.OrthographicCamera(-1,1,1,-1,-400,400);Object.assign(bay3,{r,sc,cam,floor,wall,pad,key,fill,rim,tower:null,th:0,rk:null,sig:'',spin:.6,s:30,H:0,gy:400})}
 export function drawBay(){const[c,w,h]=fit($('#bay'));c.clearRect(0,0,w,h);const st=toSt(GS.bp),H=hgt(st),gy=h-72;bay3.gy=gy;bay3.H=H;
  if(!st.length){c.fillStyle='#9aa3b2';c.font='17px "Barlow Semi Condensed",sans-serif';c.textAlign='center';c.fillText(dg&&dg.on?'Drop the part here':'Pick or drag parts on the left to start a rocket.',w/2,h/2);bayHit=null;

@@ -15,7 +15,7 @@ uniform sampler2D uTex;uniform vec2 uRes;void main(){
 #include <logdepthbuf_fragment>
  vec4 c=texture2D(uTex,gl_FragCoord.xy/uRes);if(c.a<.002)discard;gl_FragColor=c;
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`;
 
 // mesh: the effect, drawn with premultiplied alpha (One, OneMinusSrcAlpha); order: renderOrder for its quad

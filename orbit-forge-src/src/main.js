@@ -1,4 +1,5 @@
 // Orbit Forge: build rockets and fly them around the Tau Ceti system.
+import './three-setup.js';
 import './style.css';
 import './util.js';
 import './world/bodies.js';

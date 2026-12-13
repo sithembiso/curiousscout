@@ -1,6 +1,7 @@
 // The flight scene: atmosphere, planets, launch site, plumes and smoke
+import { LI } from '../three-setup.js';
 import * as THREE from 'three';
-import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GS } from '../state.js';
 import { $, PI } from '../util.js';
 import { CETI, M, PLANETS, T, ZIN } from '../world/bodies.js';
@@ -52,7 +53,7 @@ void main(){
  vec3 L=uSunI*(sR*BR*pR+sM*BM*pM),Tr=exp(-(BR*odR+BM*1.1*odM));
  gl_FragColor=vec4(L,1.-dot(Tr,vec3(.3333)));
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`})}
 function cloudMat(){const u=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uSun:{value:SUN},uSunC:{value:new THREE.Color(3,3,3)},uAmb:{value:new THREE.Color(.3,.35,.45)},uT:{value:0}}]);
  return new THREE.ShaderMaterial({uniforms:u,fog:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,
@@ -75,7 +76,7 @@ void main(){
  float lit=smoothstep(-.12,.25,ndl);vec3 col=uSunC*lit*mix(.95,.55-th*.3,below)*.32+uAmb*mix(1.,.7,th);
  gl_FragColor=vec4(col,cov*.5*mix(.7,1.,th));
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 #include <fog_fragment>
 }`})}
 function plumeMat(c1,c2){return new THREE.ShaderMaterial({uniforms:{uT:{value:0},uK:{value:1},uDia:{value:0},uL:{value:10},uC1:{value:new THREE.Color(...c1)},uC2:{value:new THREE.Color(...c2)}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
@@ -96,7 +97,7 @@ void main(){
  vec3 col=mix(uC1,uC2,smoothstep(0.,.55,s))*(core*ax*fl*uK)+vec3(1.,.85,.6)*dia*uK*2.;
  gl_FragColor=vec4(col,1.);
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`})}
 function smokeMat(add){return new THREE.ShaderMaterial({uniforms:{uScale:{value:400},uMap:{value:texs().smoke},uSunC:{value:new THREE.Color(1,1,1)},uAmb:{value:new THREE.Color(.4,.45,.5)}},transparent:true,depthWrite:false,blending:add?THREE.AdditiveBlending:THREE.NormalBlending,
  vertexShader:`#include <common>
@@ -113,12 +114,12 @@ void main(){
  vec2 q=gl_PointCoord-.5;float c=cos(vR),s=sin(vR);q=mat2(c,-s,s,c)*q+.5;vec4 tx=texture2D(uMap,q);float a=tx.a*vC.a;if(a<.004)discard;
  ${add?'gl_FragColor=vec4(vC.rgb*a,1.);':'float sh=.55+.45*tx.r;gl_FragColor=vec4(vC.rgb*(uSunC*sh*.42+uAmb),a);'}
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`})}
 function patchGeo(){const g=new THREE.BufferGeometry();for(const n of['position','normal','dirL'])g.setAttribute(n,new THREE.BufferAttribute(new Float32Array(NI*NJ*3),3));
  const idx=[];for(let j=0;j<NJ-1;j++)for(let i=0;i<NI-1;i++){const a=j*NI+i;idx.push(a,a+1,a+NI,a+1,a+NI+1,a+NI)}g.setIndex(idx);return g}
 function launchSite(){const s=new THREE.Group(),T_=texs(),add=(geo,m,x,y,z,sh=true)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=sh;o.receiveShadow=true;s.add(o);return o};
- const cT=T_.concrete.clone();cT.needsUpdate=true;cT.repeat.set(8,8);cT.encoding=THREE.sRGBEncoding;const conc=new THREE.MeshStandardMaterial({map:cT,roughness:.92,color:'#bdb8ae'});
+ const cT=T_.concrete.clone();cT.needsUpdate=true;cT.repeat.set(8,8);cT.colorSpace=THREE.SRGBColorSpace;const conc=new THREE.MeshStandardMaterial({map:cT,roughness:.92,color:'#bdb8ae'});
  add(new THREE.BoxGeometry(70,3,70),conc,0,-1.49,0,false);
  add(new THREE.BoxGeometry(9,.05,34),mat('#0d0d0e',{roughness:1}),0,.02,-14,false);// flame trench opening
  add(new THREE.BoxGeometry(14,2.2,1.2),conc,0,1.1,-31.5);
@@ -129,7 +130,7 @@ function launchSite(){const s=new THREE.Group(),T_=texs(),add=(geo,m,x,y,z,sh=tr
  add(new THREE.BoxGeometry(4,3,4),steel,-7.5,53.5,-1.5);add(cyl(.08,.08,10,6),steel,-7.5,60,-1.5);
  const wt=new THREE.Group();wt.position.set(80,0,-60);s.add(wt);const tank=new THREE.Mesh(new THREE.SphereGeometry(7,32,20),mat('#c8ccd0',{metalness:.3,roughness:.55}));tank.position.y=38;tank.castShadow=true;wt.add(tank);
  for(let i=0;i<6;i++){const a=i*PI/3,l=new THREE.Mesh(cyl(.3,.4,34,8),steel);l.position.set(Math.cos(a)*5,17,Math.sin(a)*5);l.castShadow=true;wt.add(l)}
- const fT=T_.facade.clone();fT.needsUpdate=true;fT.repeat.set(3,2);fT.encoding=THREE.sRGBEncoding;add(new THREE.BoxGeometry(150,112,130),new THREE.MeshStandardMaterial({map:fT,color:'#a9acb1',roughness:.75}),0,56,-470,false);add(new THREE.BoxGeometry(152,2.5,132),mat('#6d7075',{roughness:.7}),0,112.5,-470,false);for(let i=0;i<4;i++){add(new THREE.BoxGeometry(24,96,.8),mat('#3d4146',{metalness:.4,roughness:.6}),-45+i*30,48,-404.6,false);for(let y=8;y<96;y+=8)add(new THREE.BoxGeometry(24.4,.35,1),mat('#5b5f65',{metalness:.4}),-45+i*30,y,-404.1,false)}
+ const fT=T_.facade.clone();fT.needsUpdate=true;fT.repeat.set(3,2);fT.colorSpace=THREE.SRGBColorSpace;add(new THREE.BoxGeometry(150,112,130),new THREE.MeshStandardMaterial({map:fT,color:'#a9acb1',roughness:.75}),0,56,-470,false);add(new THREE.BoxGeometry(152,2.5,132),mat('#6d7075',{roughness:.7}),0,112.5,-470,false);for(let i=0;i<4;i++){add(new THREE.BoxGeometry(24,96,.8),mat('#3d4146',{metalness:.4,roughness:.6}),-45+i*30,48,-404.6,false);for(let y=8;y<96;y+=8)add(new THREE.BoxGeometry(24.4,.35,1),mat('#5b5f65',{metalness:.4}),-45+i*30,y,-404.1,false)}
  add(new THREE.BoxGeometry(70,40,60),mat('#9fa3a8',{roughness:.8}),110,20,-440,false);
  const tankF=new THREE.Group();tankF.position.set(-90,0,40);s.add(tankF);for(let i=0;i<3;i++){const sp=new THREE.Mesh(new THREE.SphereGeometry(4,32,20),mat('#cfd2d5',{roughness:.5,metalness:.25}));sp.position.set(i*11,6.5,0);sp.castShadow=true;tankF.add(sp);for(let j=0;j<4;j++){const a=j*PI/2+PI/4,l=new THREE.Mesh(cyl(.15,.15,5,6),mat('#5d6168',{metalness:.7,roughness:.5}));l.position.set(i*11+Math.cos(a)*3,2.5,Math.sin(a)*3);tankF.add(l)}}
  // forest: instanced conifers placed outside the cleared area, dropped for curvature
@@ -148,7 +149,7 @@ function launchSite(){const s=new THREE.Group(),T_=texs(),add=(geo,m,x,y,z,sh=tr
 function mergeStatic(root){root.updateMatrixWorld(true);const inv=new THREE.Matrix4().copy(root.matrixWorld).invert(),groups=new Map(),m=new THREE.Matrix4();
  root.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||!o.geometry.index)return;const k=o.material.uuid+(o.castShadow?'c':'')+(o.receiveShadow?'r':'');(groups.get(k)||groups.set(k,[]).get(k)).push(o)});
  for(const list of groups.values()){if(list.length<2)continue;const geos=list.map(o=>{const g=o.geometry.clone();for(const n of Object.keys(g.attributes))if(!['position','normal','uv'].includes(n))g.deleteAttribute(n);return g.applyMatrix4(m.multiplyMatrices(inv,o.matrixWorld))});
-  const mg=mergeBufferGeometries(geos);if(!mg)continue;geos.forEach(g=>g.dispose());const a=list[0],o=new THREE.Mesh(mg,a.material);o.castShadow=a.castShadow;o.receiveShadow=a.receiveShadow;for(const x of list)x.parent.remove(x);root.add(o)}}
+  const mg=mergeGeometries(geos);if(!mg)continue;geos.forEach(g=>g.dispose());const a=list[0],o=new THREE.Mesh(mg,a.material);o.castShadow=a.castShadow;o.receiveShadow=a.receiveShadow;for(const x of list)x.parent.remove(x);root.add(o)}}
 export const PL_U={value:null};
 export const PLC={Zin:{kind:3,gcols:['#6e4a2c','#a8733f','#000'],cols:['#ecd8a2','#c8a058','#fff0c8'],atm:'#ffcf80',sky:[.62,.45,.2],fog:9e-5},Adrian:{kind:1,cols:['#1d4b86','#4b7a37','#8a7350'],atm:'#7fb0ff',sky:[.32,.48,.78],fog:2.2e-5},Urial:{kind:2,cols:['#4cc2bc','#2b88aa','#8fe0d4'],atm:'#7fe8dc',sky:[.3,.6,.62],fog:1.5e-5}};
 const PL_V=`#include <common>
@@ -175,7 +176,7 @@ void main(){
  float fr=pow(1.-max(dot(n,V),0.),3.)*smoothstep(25000.,250000.,dist);vec3 c=col*lit*2.+uAtm*fr*smoothstep(-.3,.6,nl)*1.1;
  gl_FragColor=vec4(c,uAlpha);
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`})}
 function haloMat(col){if(!PL_U.value)PL_U.value=new THREE.Vector3();return new THREE.ShaderMaterial({uniforms:{uStar:PL_U,uC:{value:new THREE.Color(col).convertSRGBToLinear()}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
  vertexShader:`#include <common>
@@ -188,17 +189,19 @@ uniform vec3 uStar,uC;varying vec3 vW,vN;void main(){
 #include <logdepthbuf_fragment>
  vec3 n=normalize(vN),V=normalize(cameraPosition-vW),L=normalize(uStar-vW);float rim=pow(1.-abs(dot(n,V)),2.2),day=smoothstep(-.35,.5,dot(n,L));gl_FragColor=vec4(uC*rim*day*1.3,1.);
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`})}
 function sphDir(r){const q=new THREE.SphereGeometry(r,192,96);q.rotateX(PI/2);const p=q.attributes.position,d=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),l=Math.hypot(x,y,z);d[i*3]=x/l;d[i*3+1]=y/l;d[i*3+2]=z/l}q.setAttribute('dirL',new THREE.BufferAttribute(d,3));return q}
 export function initFlight3(){const r=new THREE.WebGLRenderer({canvas:$('#fc3'),antialias:true});setupR(r);
  const sc=new THREE.Scene();sc.background=new THREE.Color(0,0,0);sc.fog=new THREE.FogExp2('#8aa0b8',0);const cam=new THREE.PerspectiveCamera(50,1,.1,3e9);
- const sun=new THREE.DirectionalLight('#ffffff',3);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0003;sun.shadow.normalBias=.04;Object.assign(sun.shadow.camera,{near:1,far:3000});sc.add(sun,sun.target);
- const hemi=new THREE.HemisphereLight('#8fb0d8','#3a3428',.3);sc.add(hemi);const env=skyEnv(r);sc.environment=env;
- const tG=new THREE.Group(),mG=new THREE.Group();sc.add(tG,mG);const mT=terrainMat(T,false),mM=terrainMat(M,false),pT=terrainMat(T,true),pM=terrainMat(M,true);
+ const sun=new THREE.DirectionalLight('#ffffff',3*LI);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0003;sun.shadow.normalBias=.04;Object.assign(sun.shadow.camera,{near:1,far:3000});sc.add(sun,sun.target);
+ const hemi=new THREE.HemisphereLight('#8fb0d8','#3a3428',.3*LI);sc.add(hemi);// three 0.16x+ filters the sky map with GGX, whose long tails light things more than the old blur did: .75 matches the
+ // old ground, and the globes (whose night side used to stay dark) get none
+ const env=skyEnv(r);sc.environment=env;sc.environmentIntensity=.75;
+ const tG=new THREE.Group(),mG=new THREE.Group();sc.add(tG,mG);const mT=terrainMat(T,false),mM=terrainMat(M,false),pT=terrainMat(T,true),pM=terrainMat(M,true);for(const m of[mT,mM]){m.envMap=env;m.envMapIntensity=0}
  const sg=(b,a,c)=>{const g=new THREE.SphereGeometry(b.R*.9993,a,c);g.rotateX(PI/2);return g};const tS=new THREE.Mesh(sg(T,320,160),mT),mS=new THREE.Mesh(sg(M,192,96),mM);tG.add(tS);mG.add(mS);
  const atm=new THREE.Mesh(new THREE.SphereGeometry(T.R+70000,160,80),atmMat());atm.renderOrder=5;tG.add(atm);
- const cloud=new THREE.Mesh(sg({R:(T.R+8500)/.9993},288,144),cloudMat());cloud.renderOrder=3;tG.add(cloud);let cumulus=null;if(r.capabilities.isWebGL2){cumulus=new THREE.Mesh(new THREE.SphereGeometry(1,256,128),cumulusMat(cloudNoise()));cumulus.frustumCulled=false;cumulus.userData.bandOK=true;cumulus.renderOrder=4;sc.add(cumulus)}
+ const cloud=new THREE.Mesh(sg({R:(T.R+8500)/.9993},288,144),cloudMat());cloud.renderOrder=3;tG.add(cloud);let cumulus=null;{cumulus=new THREE.Mesh(new THREE.SphereGeometry(1,256,128),cumulusMat(cloudNoise()));cumulus.frustumCulled=false;cumulus.userData.bandOK=true;cumulus.renderOrder=4;sc.add(cumulus)}
  const site=launchSite();site.position.set(0,T.R,0);tG.add(site);
  const patch=new THREE.Mesh(patchGeo(),pT);patch.userData.bandOK=true;patch.receiveShadow=true;sc.add(patch);
  const shipC=new THREE.Group();sc.add(shipC);

@@ -1,4 +1,5 @@
 // Drawing each flight frame: camera, lighting, ground patch, map and navball
+import { LI } from '../three-setup.js';
 import * as THREE from 'three';
 import { GS } from '../state.js';
 import { $, PI, clamp } from '../util.js';
@@ -93,6 +94,7 @@ function bandRanges(sc,cam){bandL.length=0;sc.updateMatrixWorld();cam.updateMatr
   if(g.type==='SphereGeometry'){lo=Math.abs(d-r);if(o.material.side===THREE.FrontSide&&d>r)hi=Math.min(hi,Math.sqrt(d*d-r*r)+r*.02)}// a ball's surface only, and from outside only out to its horizon
   bandL.push(o,lo*ec*.98,hi*1.02)})}
 function renderBands(r,sc,cam){const n0=cam.near,f0=cam.far,K=Math.log(f0/n0),np=Math.max(1,Math.ceil(K/Math.log(BAND)));
+ r.state.buffers.depth.setMask(true);// clear() and the shadow pass leave depth writes as the last material set them: off after the transparent layers
  if(np===1){r.render(sc,cam);return}
  bandRanges(sc,cam);let hid=0;
  const ac=r.autoClear,su=r.shadowMap.autoUpdate,bg=sc.background;
@@ -130,12 +132,12 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
  // light and air at the camera
  const cw=new THREE.Vector3().copy(cam.position),cax=sx+cw.x,cay=sy+cw.y,caz=cw.z,shipSun=sunAt(sx,sy,0),camSun=sunAt(cax,cay,caz);
  const tc=Math.hypot(cax-tp[0],cay-tp[1],caz),calt=tc-T.R,inAir=calt<70000,local=!GS.map&&B===T&&alt<25000;
- const gS=local?shipSun:[1,1,1];R.sun.color.setRGB(gS[0],gS[1],gS[2]);R.sun.intensity=2.1;R.sun.position.set(SUN.x*600,SUN.y*600,SUN.z*600);R.sun.target.position.set(0,0,0);
+ const gS=local?shipSun:[1,1,1];R.sun.color.setRGB(gS[0],gS[1],gS[2]);R.sun.intensity=2.1*LI;R.sun.position.set(SUN.x*600,SUN.y*600,SUN.z*600);R.sun.target.position.set(0,0,0);
  const sb=Math.max(10,S.H*.9+(alt<200?60:0));Object.assign(R.sun.shadow.camera,{left:-sb,right:sb,top:sb,bottom:-sb});R.sun.shadow.camera.updateProjectionMatrix();
  if(rovA&&R.rovG&&R.rovG.visible&&!GS.map){const p=R.rovG.position;R.sun.target.position.copy(p);R.sun.position.set(p.x+SUN.x*600,p.y+SUN.y*600,p.z+SUN.z*600);Object.assign(R.sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30});R.sun.shadow.camera.updateProjectionMatrix()}
  SUNK.value.setRGB(shipSun[0]/gS[0]||0,shipSun[1]/gS[1]||0,shipSun[2]/gS[2]||0);
  const day=(shipSun[0]+shipSun[1]+shipSun[2])/3,airK=B.atm?clamp(1-alt/B.atm.top,0,1):0,skyK=day*airK;
- R.hemi.intensity=.05+.55*skyK;R.hemi.color.setRGB(.55+.4*(1-shipSun[2]),.68,.85);envK(GS.map?.15:.08+.9*skyK);
+ R.hemi.intensity=(.05+.55*skyK)*LI;R.hemi.color.setRGB(.55+.4*(1-shipSun[2]),.68,.85);envK(GS.map?.15:.08+.9*skyK);
  for(const m of[R.pT,R.mT,R.pM,R.mM])m.envMapIntensity=local?.15+.85*skyK:0;
  const cr=calt/1000,rho=inAir?Math.exp(-Math.max(0,cr)/A_HR):0,csun=(camSun[0]+camSun[1]+camSun[2])/3;
  R.sc.fog.density=!GS.map&&inAir&&B===T?Math.sqrt(rho)*2.4e-5:0;R.sc.fog.color.setRGB((.35+.35*camSun[0])*csun+.004,(.42+.3*camSun[1])*csun+.006,(.55+.25*camSun[2])*csun+.012);
@@ -143,11 +145,11 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
   for(const o of R.plan)if(o.cl){const ins=B===ZIN&&alt<42000&&!GS.map;o.cl.material.uniforms.uAlpha.value=ins?.9:.97;o.cl.material.side=ins?THREE.BackSide:THREE.FrontSide}}
  const outside=calt>=69000||GS.map;R.atm.material.side=outside?THREE.FrontSide:THREE.BackSide;R.atm.renderOrder=outside?5:2;R.atm.material.uniforms.uCenter.value.set(tp[0]-sx,tp[1]-sy,0);
  R.cloud.visible=B===T&&(GS.map||calt>0);const cu=R.cloud.material.uniforms;cu.uT.value=GS.t;cu.uSunC.value.setRGB(2.4*gS[0],2.4*gS[1],2.4*gS[2]);cu.uAmb.value.setRGB(.008+.3*skyK,.01+.34*skyK,.014+.4*skyK);
- pb('draw.clouds');updCumulus(R,cw,tp,sx,sy,camSun,skyK,gS);pe('draw.clouds');if(GS.iva&&IVA)IVA.sc.children.find(o=>o.isHemisphereLight).intensity=.08+.3*skyK;
+ pb('draw.clouds');updCumulus(R,cw,tp,sx,sy,camSun,skyK,gS);pe('draw.clouds');if(GS.iva&&IVA)IVA.sc.children.find(o=>o.isHemisphereLight).intensity=(.08+.3*skyK)*LI;
  for(const P of[R.smoke,R.fire]){const u=P.material.uniforms;u.uSunC.value.setRGB(3*shipSun[0],3*shipSun[1],3*shipSun[2]);u.uAmb.value.setRGB(.05+.35*skyK,.055+.4*skyK,.06+.48*skyK)}
  R.site.visible=B===T&&alt<40000&&!GS.map;R.stars.material.opacity=clamp(1-rho*3-csun*rho*8,0,1)*(GS.map?1:.85);R.stars.position.copy(cam.position);
  const sd=1e7;R.sunS.position.set(cam.position.x+SUN.x*sd,cam.position.y+SUN.y*sd,cam.position.z+SUN.z*sd);R.sunS.scale.setScalar(sd*.12);R.sunS.material.color.setRGB(6*camSun[0]+.001,5.6*camSun[1]+.001,5*camSun[2]+.001);R.sunS.visible=csun>0&&!GS.map;
- R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);cloudsHalf(R,cam);atmHalf(R,cam,tp);renderBands(R.r,R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
+ R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);cloudsHalf(R,cam);atmHalf(R,cam,tp);renderBands(R.r,R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.state.buffers.depth.setMask(true);R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
  pb('draw.overlay2d');
  let w2,h2;[GS.ctx,w2,h2]=fit($('#fc'));GS.W=w2;GS.H=h2;GS.ctx.clearRect(0,0,GS.W,GS.H);
  if(GS.map&&!S.dead){const bb=bpos(B,GS.t),el=elems(S.rx,S.ry,S.vx,S.vy,B.mu),lim=B.par?B.soi:1e13,OC='#8fd0ff',PC='#f0b46a',NC='#ff9a5a',pxm=GS.H/(2*Math.tan(R.cam.fov*PI/360)*GS.mapD);GS.MAPHIT=[];

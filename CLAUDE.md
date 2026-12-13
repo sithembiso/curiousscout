@@ -21,7 +21,7 @@ There is **no root package.json, bundler, test runner, linter, or CI**. (Orbit F
 
 - `analytics.js` — the one shared local script in the repo, loaded by the landing page and every game. See **Analytics** below.
 
-The only external runtime dependencies in the entire repo are CDN `<script>`/`<link>` tags: the landing page loads Google Fonts (Orbitron, Press Start 2P), and `claudecraft/`, `astronomia/` and `toon studio/` load three.js from cdnjs. (Orbit Forge bundles its own three.js 0.149 instead.) Note the cdnjs path uses `r128`, **not** `0.128.0` — the latter 404s. Games are otherwise dependency-free — there is no local `node_modules` to install outside `orbit-forge-src/`, and any that appears elsewhere is stray and should not be committed (see `.gitignore`).
+The only external runtime dependencies in the entire repo are CDN `<script>`/`<link>` tags: the landing page loads Google Fonts (Orbitron, Press Start 2P), and `claudecraft/`, `astronomia/` and `toon studio/` load three.js from cdnjs. (Orbit Forge bundles its own three.js 0.187 instead.) Note the cdnjs path uses `r128`, **not** `0.128.0` — the latter 404s. Games are otherwise dependency-free — there is no local `node_modules` to install outside `orbit-forge-src/`, and any that appears elsewhere is stray and should not be committed (see `.gitignore`).
 
 ## Running / verifying
 
