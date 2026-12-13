@@ -1,5 +1,6 @@
 // The flight scene: atmosphere, planets, launch site, plumes and smoke
 import * as THREE from 'three';
+import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GS } from '../state.js';
 import { $, PI } from '../util.js';
 import { CETI, M, PLANETS, T, ZIN } from '../world/bodies.js';
@@ -68,7 +69,7 @@ varying vec3 vD,vN,vV;void main(){vD=normalize(position);vN=normalize(mat3(model
 ${GL_NOISE}uniform vec3 uSun,uSunC,uAmb;uniform float uT;varying vec3 vD,vN,vV;
 void main(){
 #include <logdepthbuf_fragment>
- float px=length(fwidth(vD)),oct=clamp(log2(1./max(px*2.5,1e-9))-1.,1.,12.);vec3 p=vD*vec3(6.,24.,24.)+vec3(uT*.002,0.,uT*.001);
+ float px=length(fwidth(vD)),oct=clamp(log2(1./max(px*2.5,1e-9))-1.,1.,8.);vec3 p=vD*vec3(6.,24.,24.)+vec3(uT*.002,0.,uT*.001);
  float big=fbmL(vD*2.3+8.,4.),c=fbmL(p,oct)+big*.7-.02,cov=smoothstep(.0,.22,c),th=smoothstep(.05,.45,c);if(cov<.01)discard;
  float ndl=dot(normalize(vN),uSun),below=dot(normalize(vN),normalize(vV))>0.?1.:0.;
  float lit=smoothstep(-.12,.25,ndl);vec3 col=uSunC*lit*mix(.95,.55-th*.3,below)*.32+uAmb*mix(1.,.7,th);
@@ -136,7 +137,12 @@ function launchSite(){const s=new THREE.Group(),T_=texs(),add=(geo,m,x,y,z,sh=tr
  const o=new THREE.Object3D(),col=new THREE.Color();let k=0;while(k<N){const r=180+Math.pow(Math.random(),.7)*2600,a=Math.random()*PI*2,x=Math.cos(a)*r,z=Math.sin(a)*r;if(Math.abs(x)<30&&z<0&&z>-620)continue;if(Math.abs(x-0)<110&&z<-380&&z>-560)continue;
   const h=11+Math.random()*14,y=-r*r/(2*T.R);o.position.set(x,y+h*.18,z);o.scale.set(h*.22,h*.85,h*.22);o.rotation.y=Math.random()*7;o.updateMatrix();ci.setMatrixAt(k,o.matrix);col.setHSL(.22+Math.random()*.08,.2+Math.random()*.2,.45+Math.random()*.4);ci.setColorAt(k,col);
   o.position.y=y;o.scale.set(h*.25,h*.2,h*.25);o.updateMatrix();ti.setMatrixAt(k,o.matrix);k++}
- ci.receiveShadow=true;s.add(ci,ti);return s}
+ ci.receiveShadow=true;s.add(ci,ti);mergeStatic(s);return s}
+// The site never moves, so meshes that share a material (and shadow settings) are merged into one: fewer draw calls
+function mergeStatic(root){root.updateMatrixWorld(true);const inv=new THREE.Matrix4().copy(root.matrixWorld).invert(),groups=new Map(),m=new THREE.Matrix4();
+ root.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||!o.geometry.index)return;const k=o.material.uuid+(o.castShadow?'c':'')+(o.receiveShadow?'r':'');(groups.get(k)||groups.set(k,[]).get(k)).push(o)});
+ for(const list of groups.values()){if(list.length<2)continue;const geos=list.map(o=>{const g=o.geometry.clone();for(const n of Object.keys(g.attributes))if(!['position','normal','uv'].includes(n))g.deleteAttribute(n);return g.applyMatrix4(m.multiplyMatrices(inv,o.matrixWorld))});
+  const mg=mergeBufferGeometries(geos);if(!mg)continue;geos.forEach(g=>g.dispose());const a=list[0],o=new THREE.Mesh(mg,a.material);o.castShadow=a.castShadow;o.receiveShadow=a.receiveShadow;for(const x of list)x.parent.remove(x);root.add(o)}}
 export const PL_U={value:null};
 export const PLC={Zin:{kind:3,gcols:['#6e4a2c','#a8733f','#000'],cols:['#ecd8a2','#c8a058','#fff0c8'],atm:'#ffcf80',sky:[.62,.45,.2],fog:9e-5},Adrian:{kind:1,cols:['#1d4b86','#4b7a37','#8a7350'],atm:'#7fb0ff',sky:[.32,.48,.78],fog:2.2e-5},Urial:{kind:2,cols:['#4cc2bc','#2b88aa','#8fe0d4'],atm:'#7fe8dc',sky:[.3,.6,.62],fog:1.5e-5}};
 const PL_V=`#include <common>
