@@ -15,7 +15,23 @@ import { eva, evaCam } from '../surface/eva.js';
 import { rovA, rovCam, rovDraw, rovTh } from '../surface/rover.js';
 import { A_BM, A_BR, A_HM, A_HR, NI, NJ, PLC, PL_U, R3, SUN } from './scene.js';
 import { fdur, mapFocus } from '../ui/hud.js';
-import { gpuBeg, gpuEnd, pb, pe } from '../perf.js';
+import { expOff, expOn, gpuBeg, gpuEnd, pb, pe, pexp } from '../perf.js';
+// switches in the performance panel (F3): each hides a feature from the 3D render
+const hide=o=>[o,'visible',false];
+pexp([
+ {n:'3D clouds',objs:R=>[hide(R.cumulus)]},
+ {n:'Cloud layer',objs:R=>[hide(R.cloud),...R.plan.filter(o=>o.cl).map(o=>hide(o.cl))]},
+ {n:'Air glow',objs:R=>[hide(R.atm),...R.plan.map(o=>hide(o.ha))]},
+ {n:'Shadows',objs:R=>[[R.sun,'castShadow',false]]},
+ {n:'Smoke & sparks',objs:R=>[hide(R.smoke),hide(R.fire)]},
+ {n:'Engine flames',objs:R=>[hide(R.flame),hide(R.core),hide(R.glow),...(R.sfl||[]).map(hide)]},
+ {n:'Terra globe',objs:R=>[hide(R.tS)]},
+ {n:'Ground patch',objs:R=>[hide(R.patch)]},
+ {n:'Launch site',objs:R=>[hide(R.site)]},
+ {n:'Other worlds',objs:R=>[hide(R.mG),hide(R.star),...R.plan.map(o=>hide(o.g))]},
+ {n:'Rocket',objs:R=>[hide(R.shipC),hide(R.debG)]},
+ {n:'Stars & sun',objs:R=>[hide(R.stars),hide(R.sunS)]},
+]);
 
 function updPatch(B){const P=R3.patch,alt=Math.hypot(S.rx,S.ry)-B.R;if(GS.map||alt>40000){P.visible=false;return}if(B.star){P.visible=false;return}P.visible=true;P.material=B===T?R3.pT:B===M?R3.pM:B.pm;
  const fo=rovA&&S.rov&&S.rov.B===B?S.rov:null,span=clamp((alt+3000)*8/B.R,.006,.6),phi=fo?rovTh(fo):Math.atan2(S.ry,S.rx),ps0=fo?fo.ps:0,sp=(B.spin||0)*GS.t,g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,bp0=bpos(B,GS.t),ox=bp0[0]-GS.SA[0],oy=bp0[1]-GS.SA[1];let k=0;
@@ -84,7 +100,7 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
  for(const P of[R.smoke,R.fire]){const u=P.material.uniforms;u.uSunC.value.setRGB(3*shipSun[0],3*shipSun[1],3*shipSun[2]);u.uAmb.value.setRGB(.05+.35*skyK,.055+.4*skyK,.06+.48*skyK)}
  R.site.visible=B===T&&alt<40000&&!GS.map;R.stars.material.opacity=clamp(1-rho*3-csun*rho*8,0,1)*(GS.map?1:.85);R.stars.position.copy(cam.position);
  const sd=1e7;R.sunS.position.set(cam.position.x+SUN.x*sd,cam.position.y+SUN.y*sd,cam.position.z+SUN.z*sd);R.sunS.scale.setScalar(sd*.12);R.sunS.material.color.setRGB(6*camSun[0]+.001,5.6*camSun[1]+.001,5*camSun[2]+.001);R.sunS.visible=csun>0&&!GS.map;
- R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');gpuBeg(R.r);R.r.render(R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();pe('draw.render');
+ R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);R.r.render(R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
  pb('draw.overlay2d');
  let w2,h2;[GS.ctx,w2,h2]=fit($('#fc'));GS.W=w2;GS.H=h2;GS.ctx.clearRect(0,0,GS.W,GS.H);
  if(GS.map&&!S.dead){const bb=bpos(B,GS.t),el=elems(S.rx,S.ry,S.vx,S.vy,B.mu),lim=B.par?B.soi:1e13,OC='#8fd0ff',PC='#f0b46a',NC='#ff9a5a',pxm=GS.H/(2*Math.tan(R.cam.fov*PI/360)*GS.mapD);GS.MAPHIT=[];

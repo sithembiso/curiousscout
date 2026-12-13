@@ -19,7 +19,7 @@ let ftA=16;
 let dprT=0;
 let DPR=Math.min(2,devicePixelRatio||1);
 function loop(now){const fms=now-last,dt=Math.min(.25,fms/1000);last=now;ftA=ftA*.92+Math.min(fms,200)*.08;frameBeg(now);try{
- if(mode==='flight'&&R3&&(dprT+=fms)>1200){dprT=0;const mx=Math.min(2,devicePixelRatio||1);let d=DPR;if(ftA>38)d=Math.max(.5,DPR*.8);else if(ftA<20)d=Math.min(mx,DPR*1.1);if(Math.abs(d-DPR)>.02){DPR=d;R3.r.setPixelRatio(DPR)}}
+ if(mode==='flight'&&R3&&!PERF.holdRes&&(dprT+=fms)>1200){dprT=0;const mx=Math.min(2,devicePixelRatio||1);let d=DPR;if(ftA>38)d=Math.max(.5,DPR*.8);else if(ftA<20)d=Math.min(mx,DPR*1.1);if(Math.abs(d-DPR)>.02){DPR=d;R3.r.setPixelRatio(DPR)}}
   if(mode==='flight'&&S&&(eva||rovA)){S.tin=[0,0];S.inp=0;pb('tick');if(eva)evaTick(dt);else rovTick(dt);pe('tick');pb('sim');sim(dt);pe('sim');pb('draw');if(R3)draw();pe('draw');if(fr++%4===0){pb('hud');hud();pe('hud')}}else if(mode==='flight'&&S){S.tin=[(GS.keys.KeyH||hold.f?1:0)-(GS.keys.KeyN||hold.b?1:0),(GS.keys.KeyJ||hold.lt?1:0)-(GS.keys.KeyL||hold.rt?1:0)];S.inp=(GS.keys.KeyA||GS.keys.ArrowLeft||hold.l?1:0)-(GS.keys.KeyD||GS.keys.ArrowRight||hold.r?1:0);if(S.inp&&S.sasM==='pitch')S.pitchT=clamp(curPitch(),0,180);
   if(GS.keys.KeyW||GS.keys.ShiftLeft||GS.keys.ArrowUp){S.thr=Math.min(1,S.thr+dt*.8);sync()}if(GS.keys.KeyS||GS.keys.ControlLeft||GS.keys.ArrowDown){S.thr=Math.max(0,S.thr-dt*.8);sync()}
   pb('sim');sim(dt);pe('sim');pb('draw');if(R3)draw();pe('draw');if(fr++%4===0){pb('hud');hud();pe('hud')}}else if(mode==='build'){pb('bay');renderBay(dt);pe('bay')}pb('audio');audioUpd();pe('audio');
