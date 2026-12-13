@@ -79,8 +79,6 @@ addEventListener('pointermove',e=>{if(!dg)return;if(!dg.on&&Math.hypot(e.clientX
  if(dg.on){ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';dg.ins=insAt(e);drawBay()}});
 addEventListener('pointerup',e=>{if(!dg)return;const d=dg;dg=null;ghost.hidden=true;if(!d.on)return;suppress=true;setTimeout(()=>suppress=false,50);const i=insAt(e);if(i!=null){GS.bp.splice(i,0,d.id==='sidesep'?sideId(defSide()):d.id);GS.sel=i}renderBuild()});
 addEventListener('pointercancel',()=>{if(dg&&dg.on&&dg.from>=0)GS.bp.splice(dg.from,0,dg.id);dg=null;ghost.hidden=true;renderBuild()});
-document.querySelectorAll('.part').forEach(b=>{b.onpointerdown=e=>{if(e.pointerType==='mouse')dg={id:b.dataset.id,from:-1,x0:e.clientX,y0:e.clientY,on:false}};
- b.onclick=()=>{if(suppress)return;const i=GS.sel>=0?GS.sel+1:GS.bp.length;GS.bp.splice(i,0,b.dataset.id==='sidesep'?sideId(defSide()):b.dataset.id);GS.sel=i;renderBuild()}});
 $('#bay').onpointerdown=e=>{if(!bayHit)return;const r=e.currentTarget.getBoundingClientRect(),x=e.clientX-r.left,y=(e.clientY-r.top-bayHit.top)/bayHit.s;if(Math.abs(x-bayHit.cx)>1.2*bayHit.s)return;
  let a=0;GS.bp.forEach((id,i)=>{if(y>=a&&y<a+PARTS[id].h)dg={id,from:i,x0:e.clientX,y0:e.clientY,on:false};a+=PARTS[id].h})};
 const SWB=['#f4f6fa','#2b2f3a','#c9d3e0','#c0392b','#1f6fd1','#e8c547','#3fa36b'];
@@ -111,6 +109,9 @@ $('#clr').onclick=()=>{GS.bp=[];GS.sel=-1;renderBuild()};
 export function init(){
 {const E_=Object.entries(PARTS).filter(([,P])=>!P.hid),B_=([id,P])=>`<button class="part" data-id="${id}"><canvas width="68" height="104"></canvas><span>${P.n}<small>${(P.m+(P.f||0)).toFixed(2)} t · ${P.d}</small></span></button>`;
  $('#parts').innerHTML=E_.filter(e=>e[1].c!=='eng').map(B_).join('')+'<h3 class="pgrp" data-c="eng">Core engines</h3>'+E_.filter(e=>e[1].c==='eng'&&e[1].g!=='dlc').map(B_).join('')+'<h3 class="pgrp" data-c="eng">DLC engines</h3>'+E_.filter(e=>e[1].c==='eng'&&e[1].g==='dlc').map(B_).join('')}
+// the part buttons only exist from here on, so hook up their clicks and drags now
+document.querySelectorAll('.part').forEach(b=>{b.onpointerdown=e=>{if(e.pointerType==='mouse')dg={id:b.dataset.id,from:-1,x0:e.clientX,y0:e.clientY,on:false}};
+ b.onclick=()=>{if(suppress)return;const i=GS.sel>=0?GS.sel+1:GS.bp.length;GS.bp.splice(i,0,b.dataset.id==='sidesep'?sideId(defSide()):b.dataset.id);GS.sel=i;renderBuild()}});
 drawPal();
 renderSw();
 $('#nm').value=GS.NAME;
