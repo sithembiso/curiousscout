@@ -33,11 +33,17 @@ pexp([
  {n:'Stars & sun',objs:R=>[hide(R.stars),hide(R.sunS)]},
 ]);
 
-function updPatch(B){const P=R3.patch,alt=Math.hypot(S.rx,S.ry)-B.R;if(GS.map||alt>40000){P.visible=false;return}if(B.star){P.visible=false;return}P.visible=true;P.material=B===T?R3.pT:B===M?R3.pM:B.pm;
+// The whole globe of the world you're near, drawn under the ground patch
+const globeOf=B=>B===T?R3.tS:B===M?R3.mS:(R3.plan.find(o=>o.b===B)||{g:{children:[]}}).g.children[0];
+function updPatch(B){const P=R3.patch,alt=Math.hypot(S.rx,S.ry)-B.R;for(const b of BODIES){const g=!b.star&&globeOf(b);if(g)g.visible=true}if(GS.map||alt>40000){P.visible=false;return}if(B.star){P.visible=false;return}P.visible=true;P.material=B===T?R3.pT:B===M?R3.pM:B.pm;
  const fo=rovA&&S.rov&&S.rov.B===B?S.rov:null,span=clamp((alt+3000)*8/B.R,.006,.6),phi=fo?rovTh(fo):Math.atan2(S.ry,S.rx),ps0=fo?fo.ps:0,sp=(B.spin||0)*GS.t,g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,bp0=bpos(B,GS.t),ox=bp0[0]-GS.SA[0],oy=bp0[1]-GS.SA[1];let k=0;
  for(let j=0;j<NJ;j++){const v=j/(NJ-1)*2-1,ps=ps0+span*v*Math.abs(v),cp=Math.cos(ps),sz=Math.sin(ps);
   for(let i=0;i<NI;i++){const u=i/(NI-1)*2-1,th=phi+span*u*Math.abs(u),cx=Math.cos(th)*cp,cy=Math.sin(th)*cp,lt=th-sp;pos[k]=ox+B.R*cx;pos[k+1]=oy+B.R*cy;pos[k+2]=B.R*sz;nor[k]=cx;nor[k+1]=cy;nor[k+2]=sz;dl[k]=Math.cos(lt)*cp;dl[k+1]=Math.sin(lt)*cp;dl[k+2]=sz;k+=3}}
- g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true}
+ g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true;
+ // When the patch reaches past the horizon the globe is hidden under it, but the GPU would still shade every
+ // pixel of it (the log depth buffer stops it skipping hidden pixels), so don't draw it.
+ const c=R3.cam.position,ch=Math.max(1,Math.hypot(c.x-ox,c.y-oy,c.z)-B.R),hz=Math.sqrt(2*B.R*ch),arc=span*B.R,fc=fo?R3.rovG.position:null,off=Math.hypot(c.x-(fc?fc.x:0),c.y-(fc?fc.y:0),c.z-(fc?fc.z:0));
+ const gl=globeOf(B);if(gl&&arc>hz*1.25+off)gl.visible=false}
 export function sunAt(px,py,pz){const dl=Math.hypot(px,py,pz)||1,dx=-px/dl,dy=-py/dl,dz=-pz/dl;for(const b of BODIES){if(b.star)continue;const c=bpos(b,GS.t),ox=px-c[0],oy=py-c[1],oz=pz,bb=ox*dx+oy*dy+oz*dz;if(bb<0){const d2=ox*ox+oy*oy+oz*oz-bb*bb;if(d2<(b.R*.998)**2)return[0,0,0]}}
  const c=bpos(T,GS.t),ox=px-c[0],oy=py-c[1],r=Math.hypot(ox,oy,pz),h=(r-T.R)/1000;if(h>70)return[1,1,1];const mu=(ox*dx+oy*dy+pz*dz)/r,Rk=T.R/1000+h;
  const am=x=>{const s=Math.sqrt(Math.max(0,Rk*Rk*mu*mu+2*Rk*x+x*x))-Rk*mu;return s};// chord through a layer x km thick: rough air mass
