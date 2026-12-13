@@ -16,7 +16,7 @@ import { eva, evaCam } from '../surface/eva.js';
 import { rovA, rovCam, rovDraw, rovTh } from '../surface/rover.js';
 import { A_BM, A_BR, A_HM, A_HR, NI, NJ, PLC, PL_U, R3, SUN } from './scene.js';
 import { fdur, mapFocus } from '../ui/hud.js';
-import { expOff, expOn, gpuBeg, gpuEnd, pb, pe, pexp } from '../perf.js';
+import { expOff, expOn, gpuBeg, gpuEnd, pb, pc, pe, pexp } from '../perf.js';
 // switches in the performance panel (F3): each hides a feature from the 3D render
 const hide=o=>[o,'visible',false];
 pexp([
@@ -46,7 +46,7 @@ function updPatch(B){const P=R3.patch,alt=Math.hypot(S.rx,S.ry)-B.R;for(const b 
   pb('draw.patchbuild');const g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,c0=Math.cos(ps0),cx0=Math.cos(lon0)*c0*B.R,cy0=Math.sin(lon0)*c0*B.R,cz0=Math.sin(ps0)*B.R;let k=0;
   for(let j=0;j<NJ;j++){const v=j/(NJ-1)*2-1,ps=ps0+span*v*Math.abs(v),cp=Math.cos(ps),sz=Math.sin(ps);
    for(let i=0;i<NI;i++){const u=i/(NI-1)*2-1,lt=lon0+span*u*Math.abs(u),dx=Math.cos(lt)*cp,dy=Math.sin(lt)*cp;pos[k]=B.R*dx-cx0;pos[k+1]=B.R*dy-cy0;pos[k+2]=B.R*sz-cz0;nor[k]=dl[k]=dx;nor[k+1]=dl[k+1]=dy;nor[k+2]=dl[k+2]=sz;k+=3}}
-  g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true;Object.assign(U,{B,span,lon:lon0,ps:ps0,c:[cx0,cy0,cz0]});pe('draw.patchbuild')}
+  g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true;g.computeBoundingSphere();Object.assign(U,{B,span,lon:lon0,ps:ps0,c:[cx0,cy0,cz0]});pe('draw.patchbuild')}
  const cs=Math.cos(sp),sn=Math.sin(sp),[qx,qy,qz]=U.c;P.position.set(ox+cs*qx-sn*qy,oy+sn*qx+cs*qy,qz);P.rotation.set(0,0,sp);
  // When the patch reaches past the horizon the globe is hidden under it, but the GPU would still shade every
  // pixel of it (the log depth buffer stops it skipping hidden pixels), so don't draw it.
@@ -81,12 +81,26 @@ const BAND=4000;
 let atmLow=null;
 function atmHalf(R,cam,tp){if(!atmLow){atmLow=makeLow(R,R.atm,2);R.atmQ=atmLow.q}const A=R.atm,on=A.visible&&!GS.map&&A.material.side===THREE.BackSide;
  const c=cam.position,h=Math.max(1,Math.hypot(c.x-(tp[0]-GS.SA[0]),c.y-(tp[1]-GS.SA[1]),c.z)-T.R);lowPass(R,cam,atmLow,on,Math.max(3e4,1.05*Math.sqrt(2*T.R*h+h*h)))}
+// Each object only goes into the distance bands it can reach. three's own culling already
+// drops small objects by the near/far planes, but a big sphere's bounding sphere reaches every
+// band, so for spheres use the distances of the surface the camera can actually see.
+const _bs=new THREE.Sphere(),_cp=new THREE.Vector3(),bandL=[];
+function bandRanges(sc,cam){bandL.length=0;sc.updateMatrixWorld();cam.updateMatrixWorld();_cp.setFromMatrixPosition(cam.matrixWorld);
+ const t=Math.tan(cam.fov*Math.PI/360),ec=1/Math.sqrt(1+t*t*(1+cam.aspect*cam.aspect));// band edges are flat: a point at distance d off to the side can be as near as d*ec
+ sc.traverseVisible(o=>{const g=o.geometry;if(!g||o.children.length||!(o.frustumCulled||o.userData.bandOK))return;// no fixed bounds (particles): every band
+  if(!g.boundingSphere)g.computeBoundingSphere();_bs.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+  const d=_bs.center.distanceTo(_cp),r=_bs.radius;let lo=Math.max(0,d-r),hi=d+r;
+  if(g.type==='SphereGeometry'){lo=Math.abs(d-r);if(o.material.side===THREE.FrontSide&&d>r)hi=Math.min(hi,Math.sqrt(d*d-r*r)+r*.02)}// a ball's surface only, and from outside only out to its horizon
+  bandL.push(o,lo*ec*.98,hi*1.02)})}
 function renderBands(r,sc,cam){const n0=cam.near,f0=cam.far,K=Math.log(f0/n0),np=Math.max(1,Math.ceil(K/Math.log(BAND)));
  if(np===1){r.render(sc,cam);return}
+ bandRanges(sc,cam);let hid=0;
  const ac=r.autoClear,su=r.shadowMap.autoUpdate,bg=sc.background;
- for(let i=np-1;i>=0;i--){cam.near=n0*Math.exp(K*i/np);cam.far=n0*Math.exp(K*(i+1)/np)*(i<np-1?1.001:1);cam.updateProjectionMatrix();
+ for(let i=np-1;i>=0;i--){const bn=n0*Math.exp(K*i/np),bf=n0*Math.exp(K*(i+1)/np);cam.near=bn;cam.far=bf*(i<np-1?1.001:1);cam.updateProjectionMatrix();
   if(i<np-1){r.autoClear=false;r.state.buffers.depth.setMask(true);r.clearDepth();r.shadowMap.autoUpdate=false;sc.background=null}// a colour background would clear the bands already drawn// shadows were drawn with the first band
+  for(let j=0;j<bandL.length;j+=3){const o=bandL[j],v=(bandL[j+1]<=bf&&bandL[j+2]>=bn)||(i===np-1&&o.castShadow);o.visible=v;if(!v)hid++}// shadow casters stay in the first band: the shadow map is drawn there
   r.render(sc,cam)}
+ for(let j=0;j<bandL.length;j+=3)bandL[j].visible=true;pc('band skips',hid);
  cam.near=n0;cam.far=f0;cam.updateProjectionMatrix();r.autoClear=ac;r.shadowMap.autoUpdate=su;sc.background=bg}
 export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.clientHeight;GS.SA=shipAbs();const[sx,sy]=GS.SA,rr=Math.hypot(S.rx,S.ry),alt=rr-B.R,ux=S.rx/rr,uy=S.ry/rr;
  SUN.set(-sx,-sy,0).normalize();if(!PL_U.value)PL_U.value=new THREE.Vector3();PL_U.value.set(-sx,-sy,0);

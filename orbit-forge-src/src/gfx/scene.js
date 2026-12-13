@@ -133,11 +133,17 @@ function launchSite(){const s=new THREE.Group(),T_=texs(),add=(geo,m,x,y,z,sh=tr
  add(new THREE.BoxGeometry(70,40,60),mat('#9fa3a8',{roughness:.8}),110,20,-440,false);
  const tankF=new THREE.Group();tankF.position.set(-90,0,40);s.add(tankF);for(let i=0;i<3;i++){const sp=new THREE.Mesh(new THREE.SphereGeometry(4,32,20),mat('#cfd2d5',{roughness:.5,metalness:.25}));sp.position.set(i*11,6.5,0);sp.castShadow=true;tankF.add(sp);for(let j=0;j<4;j++){const a=j*PI/2+PI/4,l=new THREE.Mesh(cyl(.15,.15,5,6),mat('#5d6168',{metalness:.7,roughness:.5}));l.position.set(i*11+Math.cos(a)*3,2.5,Math.sin(a)*3);tankF.add(l)}}
  // forest: instanced conifers placed outside the cleared area, dropped for curvature
- const c1=new THREE.ConeGeometry(1,.62,9,1,true),c2=new THREE.ConeGeometry(.72,.55,9,1,true);c1.translate(0,.31,0);c2.translate(0,.75,0);const crown=new THREE.BufferGeometry(),pa=[...c1.toNonIndexed().attributes.position.array,...c2.toNonIndexed().attributes.position.array];crown.setAttribute('position',new THREE.Float32BufferAttribute(pa,3));crown.computeVertexNormals();const trunk=cyl(.12,.16,1,5);trunk.translate(0,.5,0);const N=2400,ci=new THREE.InstancedMesh(crown,new THREE.MeshStandardMaterial({color:'#0f170b',roughness:.95,side:THREE.DoubleSide}),N),ti=new THREE.InstancedMesh(trunk,mat('#3b2c20',{roughness:1}),N);
- const o=new THREE.Object3D(),col=new THREE.Color();let k=0;while(k<N){const r=180+Math.pow(Math.random(),.7)*2600,a=Math.random()*PI*2,x=Math.cos(a)*r,z=Math.sin(a)*r;if(Math.abs(x)<30&&z<0&&z>-620)continue;if(Math.abs(x-0)<110&&z<-380&&z>-560)continue;
-  const h=11+Math.random()*14,y=-r*r/(2*T.R);o.position.set(x,y+h*.18,z);o.scale.set(h*.22,h*.85,h*.22);o.rotation.y=Math.random()*7;o.updateMatrix();ci.setMatrixAt(k,o.matrix);col.setHSL(.22+Math.random()*.08,.2+Math.random()*.2,.45+Math.random()*.4);ci.setColorAt(k,col);
-  o.position.y=y;o.scale.set(h*.25,h*.2,h*.25);o.updateMatrix();ti.setMatrixAt(k,o.matrix);k++}
- ci.receiveShadow=true;s.add(ci,ti);mergeStatic(s);return s}
+ const c1=new THREE.ConeGeometry(1,.62,9,1,true),c2=new THREE.ConeGeometry(.72,.55,9,1,true);c1.translate(0,.31,0);c2.translate(0,.75,0);const crown=new THREE.BufferGeometry(),pa=[...c1.toNonIndexed().attributes.position.array,...c2.toNonIndexed().attributes.position.array];crown.setAttribute('position',new THREE.Float32BufferAttribute(pa,3));crown.computeVertexNormals();const trunk=cyl(.12,.16,1,5);trunk.translate(0,.5,0);const N=2400,cm=new THREE.MeshStandardMaterial({color:'#0f170b',roughness:.95,side:THREE.DoubleSide}),tm=mat('#3b2c20',{roughness:1});
+ // three r149 never culls an InstancedMesh, so the trees were drawn in full in every distance band and
+ // behind the camera too. Plant them in chunks (2 rings x 8 sectors), each with real bounds, so three can skip them.
+ const ch=Array.from({length:16},()=>[]);let k=0;while(k<N){const r=180+Math.pow(Math.random(),.7)*2600,a=Math.random()*PI*2,x=Math.cos(a)*r,z=Math.sin(a)*r;if(Math.abs(x)<30&&z<0&&z>-620)continue;if(Math.abs(x-0)<110&&z<-380&&z>-560)continue;
+  ch[(r<800?0:8)+Math.floor(a/(PI/4))%8].push([x,z,r,11+Math.random()*14,Math.random()*7]);k++}
+ const o=new THREE.Object3D(),col=new THREE.Color(),bx=new THREE.Box3(),v=new THREE.Vector3();
+ for(const L of ch){if(!L.length)continue;const ci=new THREE.InstancedMesh(crown.clone(),cm,L.length),ti=new THREE.InstancedMesh(trunk.clone(),tm,L.length);bx.makeEmpty();
+  L.forEach(([x,z,r,h,ry],i)=>{const y=-r*r/(2*T.R);o.position.set(x,y+h*.18,z);o.scale.set(h*.22,h*.85,h*.22);o.rotation.y=ry;o.updateMatrix();ci.setMatrixAt(i,o.matrix);col.setHSL(.22+Math.random()*.08,.2+Math.random()*.2,.45+Math.random()*.4);ci.setColorAt(i,col);
+   o.position.y=y;o.scale.set(h*.25,h*.2,h*.25);o.updateMatrix();ti.setMatrixAt(i,o.matrix);bx.expandByPoint(v.set(x,y,z)).expandByPoint(v.set(x,y+h,z))});
+  const sp=bx.getBoundingSphere(new THREE.Sphere());sp.radius+=6;for(const m of[ci,ti]){m.frustumCulled=true;m.geometry.boundingSphere=sp}ci.receiveShadow=true;s.add(ci,ti)}// three culls by the geometry's sphere, so each chunk's copy gets the whole chunk's
+ mergeStatic(s);return s}
 // The site never moves, so meshes that share a material (and shadow settings) are merged into one: fewer draw calls
 function mergeStatic(root){root.updateMatrixWorld(true);const inv=new THREE.Matrix4().copy(root.matrixWorld).invert(),groups=new Map(),m=new THREE.Matrix4();
  root.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||!o.geometry.index)return;const k=o.material.uuid+(o.castShadow?'c':'')+(o.receiveShadow?'r':'');(groups.get(k)||groups.set(k,[]).get(k)).push(o)});
@@ -192,9 +198,9 @@ export function initFlight3(){const r=new THREE.WebGLRenderer({canvas:$('#fc3'),
  const tG=new THREE.Group(),mG=new THREE.Group();sc.add(tG,mG);const mT=terrainMat(T,false),mM=terrainMat(M,false),pT=terrainMat(T,true),pM=terrainMat(M,true);
  const sg=(b,a,c)=>{const g=new THREE.SphereGeometry(b.R*.9993,a,c);g.rotateX(PI/2);return g};const tS=new THREE.Mesh(sg(T,320,160),mT),mS=new THREE.Mesh(sg(M,192,96),mM);tG.add(tS);mG.add(mS);
  const atm=new THREE.Mesh(new THREE.SphereGeometry(T.R+70000,160,80),atmMat());atm.renderOrder=5;tG.add(atm);
- const cloud=new THREE.Mesh(sg({R:(T.R+8500)/.9993},288,144),cloudMat());cloud.renderOrder=3;tG.add(cloud);let cumulus=null;if(r.capabilities.isWebGL2){cumulus=new THREE.Mesh(new THREE.SphereGeometry(1,256,128),cumulusMat(cloudNoise()));cumulus.frustumCulled=false;cumulus.renderOrder=4;sc.add(cumulus)}
+ const cloud=new THREE.Mesh(sg({R:(T.R+8500)/.9993},288,144),cloudMat());cloud.renderOrder=3;tG.add(cloud);let cumulus=null;if(r.capabilities.isWebGL2){cumulus=new THREE.Mesh(new THREE.SphereGeometry(1,256,128),cumulusMat(cloudNoise()));cumulus.frustumCulled=false;cumulus.userData.bandOK=true;cumulus.renderOrder=4;sc.add(cumulus)}
  const site=launchSite();site.position.set(0,T.R,0);tG.add(site);
- const patch=new THREE.Mesh(patchGeo(),pT);patch.frustumCulled=false;patch.receiveShadow=true;sc.add(patch);
+ const patch=new THREE.Mesh(patchGeo(),pT);patch.userData.bandOK=true;patch.receiveShadow=true;sc.add(patch);
  const shipC=new THREE.Group();sc.add(shipC);
  const pg=new THREE.CylinderGeometry(.5,.5,1,40,24,true);pg.translate(0,-.5,0);const flame=new THREE.Mesh(pg,plumeMat([1.6,1.35,1],[1.4,.5,.12])),core=new THREE.Mesh(pg,plumeMat([2.2,2,1.7],[1.6,.9,.4]));flame.renderOrder=core.renderOrder=8;shipC.add(flame,core);
  const chg=new THREE.SphereGeometry(1,32,10,0,PI*2,0,PI/2),chc=[];for(let i=0;i<chg.attributes.position.count;i++){const a=Math.atan2(chg.attributes.position.getZ(i),chg.attributes.position.getX(i));chc.push(...(Math.floor((a+PI)/(PI/6))%2?[.86,.84,.8]:[.78,.3,.1]))}

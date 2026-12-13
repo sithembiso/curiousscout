@@ -25,7 +25,7 @@ export function makeLow(R, mesh, order) {
     uniforms: { uTex: { value: rt.texture }, uRes: { value: new THREE.Vector2(1, 1) } },
     transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
     vertexShader: VS, fragmentShader: FS }));
-  q.frustumCulled = false; q.renderOrder = order; q.visible = false; R.sc.add(q);
+  q.frustumCulled = false; q.userData.bandOK = true; q.renderOrder = order; q.visible = false; R.sc.add(q);
   return { mesh, rt, q, sc: new THREE.Scene(), home: mesh.parent };
 }
 
