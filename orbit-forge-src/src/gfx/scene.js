@@ -185,7 +185,7 @@ uniform vec3 uStar,uC;varying vec3 vW,vN;void main(){
 #include <encodings_fragment>
 }`})}
 function sphDir(r){const q=new THREE.SphereGeometry(r,192,96);q.rotateX(PI/2);const p=q.attributes.position,d=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),l=Math.hypot(x,y,z);d[i*3]=x/l;d[i*3+1]=y/l;d[i*3+2]=z/l}q.setAttribute('dirL',new THREE.BufferAttribute(d,3));return q}
-export function initFlight3(){const r=new THREE.WebGLRenderer({canvas:$('#fc3'),antialias:true,logarithmicDepthBuffer:true});setupR(r);
+export function initFlight3(){const r=new THREE.WebGLRenderer({canvas:$('#fc3'),antialias:true});setupR(r);
  const sc=new THREE.Scene();sc.background=new THREE.Color(0,0,0);sc.fog=new THREE.FogExp2('#8aa0b8',0);const cam=new THREE.PerspectiveCamera(50,1,.1,3e9);
  const sun=new THREE.DirectionalLight('#ffffff',3);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0003;sun.shadow.normalBias=.04;Object.assign(sun.shadow.camera,{near:1,far:3000});sc.add(sun,sun.target);
  const hemi=new THREE.HemisphereLight('#8fb0d8','#3a3428',.3);sc.add(hemi);const env=skyEnv(r);sc.environment=env;
