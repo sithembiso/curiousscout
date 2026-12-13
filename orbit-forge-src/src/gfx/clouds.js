@@ -4,6 +4,7 @@ import { GS } from '../state.js';
 import { T } from '../world/bodies.js';
 import { S } from '../flight/ship.js';
 import { SUN } from './scene.js';
+import { lowPass, makeLow } from './lowres.js';
 
 export function cloudNoise(){const N=64,NN=N*N*N;let s=987654321;const rnd=()=>(s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296;
  const worley=c=>{const pts=new Float32Array(c*c*c*3).map(rnd),out=new Float32Array(NN),sc=c/N;let n=0;
@@ -64,39 +65,11 @@ export function updCumulus(R,cw,tp,sx,sy,camSunC,skyK,gS){const C=R.cumulus;if(!
  u.uSunC.value.setRGB(2.6*gS[0],2.6*gS[1],2.6*gS[2]);u.uAmb.value.setRGB(.012+.42*skyK,.014+.47*skyK,.02+.55*skyK);u.uFogC.value.copy(R.sc.fog.color);u.uFogD.value=R.sc.fog.density}
 
 // Drawing the clouds at half resolution. Below the cloud base (on the pad, driving, low flight) the raymarch above
-// runs for every sky pixel, which is the most expensive thing on screen on weak GPUs. There it is drawn into a
-// render target half as wide and half as tall (a quarter of the pixels), then laid over the sky by a quad placed
-// just below the cloud base, so anything nearer (rocket, tower, rover) still hides the clouds behind it.
-const half={};
-function halfInit(R){
- half.rt=new THREE.WebGLRenderTarget(2,2,{type:THREE.HalfFloatType,depthBuffer:false});half.sc=new THREE.Scene();
- half.q=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({uniforms:{uTex:{value:half.rt.texture},uRes:{value:new THREE.Vector2(1,1)}},
-  transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendEquation:THREE.AddEquation,
-  vertexShader:`#include <common>
-#include <logdepthbuf_pars_vertex>
-void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-#include <logdepthbuf_vertex>
-}`,
-  fragmentShader:`#include <common>
-#include <logdepthbuf_pars_fragment>
-uniform sampler2D uTex;uniform vec2 uRes;void main(){
-#include <logdepthbuf_fragment>
- vec4 c=texture2D(uTex,gl_FragCoord.xy/uRes);if(c.a<.002)discard;gl_FragColor=c;
-#include <tonemapping_fragment>
-#include <encodings_fragment>
-}`}));
- half.q.frustumCulled=false;half.q.renderOrder=4;R.sc.add(half.q);R.cuQ=half.q}
-const _d=new THREE.Vector3(),_sz=new THREE.Vector2();
+// runs for every sky pixel, which is one of the most expensive things on screen on weak GPUs. There it is drawn at a
+// quarter of the pixels (see lowres.js) and laid over the sky just below the cloud base, so anything nearer (rocket,
+// tower, rover) still hides the clouds behind it.
+let low=null;
 // Called just before the main render. Returns true when the clouds were drawn at half resolution.
-export function cloudsHalf(R,cam){const C=R.cumulus;if(!C)return false;if(!half.rt)halfInit(R);
- const low=C.visible&&C.material.side===THREE.BackSide&&C.scale.x>T.R,q=half.q;
- if(!low){if(C.parent!==R.sc)R.sc.add(C);q.visible=false;return false}
- if(C.parent!==half.sc)half.sc.add(C);
- R.r.getDrawingBufferSize(_sz);const w=Math.max(1,_sz.x>>1),h=Math.max(1,_sz.y>>1);if(half.rt.width!==w||half.rt.height!==h)half.rt.setSize(w,h);
- // tone mapping is applied once, by the quad, so the cloud pass itself renders untoned linear colour
- const r=R.r,oc=r.getClearAlpha(),ot=r.getRenderTarget(),osm=r.shadowMap.autoUpdate,otm=r.toneMapping;r.shadowMap.autoUpdate=false;r.toneMapping=THREE.NoToneMapping;
- r.setRenderTarget(half.rt);r.setClearAlpha(0);r.clear(true,false,false);r.render(half.sc,cam);r.setRenderTarget(ot);r.setClearAlpha(oc);r.shadowMap.autoUpdate=osm;r.toneMapping=otm;
- // the quad: facing the camera, just under the cloud base, filling the view
- const cp=cam.position,ctr=C.material.uniforms.uCenter.value,camAlt=cp.distanceTo(ctr)-T.R,D=Math.max(30,(CU_RB*1000-camAlt)*.9);
- cam.getWorldDirection(_d);q.position.copy(cp).addScaledVector(_d,D);q.quaternion.copy(cam.quaternion);const hh=2*D*Math.tan(cam.fov*Math.PI/360)*1.1;q.scale.set(hh*cam.aspect,hh,1);
- q.material.uniforms.uRes.value.copy(_sz);q.visible=true;return true}
+export function cloudsHalf(R,cam){const C=R.cumulus;if(!C)return false;if(!low){low=makeLow(R,C,4);R.cuQ=low.q}
+ const on=C.visible&&C.material.side===THREE.BackSide&&C.scale.x>T.R,camAlt=cam.position.distanceTo(C.material.uniforms.uCenter.value)-T.R;
+ return lowPass(R,cam,low,on,Math.max(30,(CU_RB*1000-camAlt)*.9))}

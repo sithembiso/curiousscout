@@ -10,6 +10,7 @@ import { fit } from '../build/hangar.js';
 import { S, elems, eng, shipAbs, sideY } from '../flight/ship.js';
 import { nodeInfo } from '../flight/orbit.js';
 import { cloudsHalf, updCumulus } from './clouds.js';
+import { lowPass, makeLow } from './lowres.js';
 import { IVA, ivaCams } from '../crew/cabin.js';
 import { eva, evaCam } from '../surface/eva.js';
 import { rovA, rovCam, rovDraw, rovTh } from '../surface/rover.js';
@@ -21,7 +22,7 @@ const hide=o=>[o,'visible',false];
 pexp([
  {n:'3D clouds',objs:R=>[hide(R.cumulus),hide(R.cuQ)]},
  {n:'Cloud layer',objs:R=>[hide(R.cloud),...R.plan.filter(o=>o.cl).map(o=>hide(o.cl))]},
- {n:'Air glow',objs:R=>[hide(R.atm),...R.plan.map(o=>hide(o.ha))]},
+ {n:'Air glow',objs:R=>[hide(R.atm),hide(R.atmQ),...R.plan.map(o=>hide(o.ha))]},
  {n:'Shadows',objs:R=>[[R.sun,'castShadow',false]]},
  {n:'Smoke & sparks',objs:R=>[hide(R.smoke),hide(R.fire)]},
  {n:'Engine flames',objs:R=>[hide(R.flame),hide(R.core),hide(R.glow),...(R.sfl||[]).map(hide)]},
@@ -68,6 +69,11 @@ function fillP(P,list,sx,sy){const g=P.geometry,pa=g.attributes.position.array,c
 // split into distance bands, each at most BAND times deeper than its near end, drawn far to near with the depth
 // cleared between them. Each band clips to its own range, so every pixel is drawn once in the right band.
 const BAND=4000;
+// Inside Terra's air the glow is raymarched for every sky pixel (24 steps, 5 towards the sun at each): draw it at half
+// resolution, laid over the sky just past the horizon so all the ground in view stays in front of it.
+let atmLow=null;
+function atmHalf(R,cam,tp){if(!atmLow){atmLow=makeLow(R,R.atm,2);R.atmQ=atmLow.q}const A=R.atm,on=A.visible&&!GS.map&&A.material.side===THREE.BackSide;
+ const c=cam.position,h=Math.max(1,Math.hypot(c.x-(tp[0]-GS.SA[0]),c.y-(tp[1]-GS.SA[1]),c.z)-T.R);lowPass(R,cam,atmLow,on,Math.max(3e4,1.05*Math.sqrt(2*T.R*h+h*h)))}
 function renderBands(r,sc,cam){const n0=cam.near,f0=cam.far,K=Math.log(f0/n0),np=Math.max(1,Math.ceil(K/Math.log(BAND)));
  if(np===1){r.render(sc,cam);return}
  const ac=r.autoClear,su=r.shadowMap.autoUpdate,bg=sc.background;
@@ -120,7 +126,7 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
  for(const P of[R.smoke,R.fire]){const u=P.material.uniforms;u.uSunC.value.setRGB(3*shipSun[0],3*shipSun[1],3*shipSun[2]);u.uAmb.value.setRGB(.05+.35*skyK,.055+.4*skyK,.06+.48*skyK)}
  R.site.visible=B===T&&alt<40000&&!GS.map;R.stars.material.opacity=clamp(1-rho*3-csun*rho*8,0,1)*(GS.map?1:.85);R.stars.position.copy(cam.position);
  const sd=1e7;R.sunS.position.set(cam.position.x+SUN.x*sd,cam.position.y+SUN.y*sd,cam.position.z+SUN.z*sd);R.sunS.scale.setScalar(sd*.12);R.sunS.material.color.setRGB(6*camSun[0]+.001,5.6*camSun[1]+.001,5*camSun[2]+.001);R.sunS.visible=csun>0&&!GS.map;
- R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);cloudsHalf(R,cam);renderBands(R.r,R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
+ R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);cloudsHalf(R,cam);atmHalf(R,cam,tp);renderBands(R.r,R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
  pb('draw.overlay2d');
  let w2,h2;[GS.ctx,w2,h2]=fit($('#fc'));GS.W=w2;GS.H=h2;GS.ctx.clearRect(0,0,GS.W,GS.H);
  if(GS.map&&!S.dead){const bb=bpos(B,GS.t),el=elems(S.rx,S.ry,S.vx,S.vy,B.mu),lim=B.par?B.soi:1e13,OC='#8fd0ff',PC='#f0b46a',NC='#ff9a5a',pxm=GS.H/(2*Math.tan(R.cam.fov*PI/360)*GS.mapD);GS.MAPHIT=[];
