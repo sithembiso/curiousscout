@@ -6,20 +6,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **CuriousScout** — a static site (no build system) hosting a collection of browser games. The root `index.html` is an arcade/neon-themed landing page (byline "By Lunga Khumalo", Buy Me a Coffee support at buymeacoffee.com/curiousscout) that links to each game.
 
-There is **no package.json, bundler, test runner, linter, or CI**. Everything is hand-written HTML/CSS/JS opened directly in a browser.
+There is **no root package.json, bundler, test runner, linter, or CI**. (Orbit Forge is the one exception, with its own Vite build in `orbit-forge-src/` — see below.) Everything is hand-written HTML/CSS/JS opened directly in a browser.
 
 ## Layout
 
 - `index.html` — the landing page. Contains a `<main>` of game cards.
-- `<game name>/index.html` — each game is **one fully self-contained file** (all CSS and JS inline) in its own directory: `astronomia/`, `balloon pop/`, `claudecraft/`, `cluckdown/`, `football rivals/`, `football rivals 3d/`, `geo-jump/`, `math mine/`, `startube/`, `toon studio/`. Directory names may contain spaces.
+- `<game name>/index.html` — each game is **one fully self-contained file** (all CSS and JS inline) in its own directory: `astronomia/`, `balloon pop/`, `claudecraft/`, `cluckdown/`, `football rivals/`, `football rivals 3d/`, `geo-jump/`, `math mine/`, `orbit-forge/` (built — see below), `startube/`, `toon studio/`. Directory names may contain spaces.
 
 - `startube/` is a YouTube-style video app. Its built-in videos are canvas animations drawn from the playback clock (each video's `draw(ctx, t)` is a pure function of time, so seeking is instant); uploads, likes, comments and playlists live in the viewer's browser (IndexedDB / localStorage). Kids (ages 3–10) can also **share** a video with everyone via `startube-server/` — but only through a strict path: a grown-up gate on the device, made-up channel names (never typed), no comments (emoji cheers only), one report hides a video, and **nothing is public until the site owner approves it** in the hidden review room at `startube/#/review`. Sharing is switched off while the `SERVER` constant in `startube/index.html` is empty. Keep these safeguards when editing.
+
+- `orbit-forge/` is the **one built game**: its `index.html` is generated, not hand-written. The source is ES modules in `orbit-forge-src/`, built with Vite (+ `vite-plugin-singlefile`) into one self-contained page, with three.js bundled from npm. Edit the source, run `npm run build` inside `orbit-forge-src/`, and commit both the source and the rebuilt `orbit-forge/index.html` — the deploy has no build step. Its `package.json` stays inside `orbit-forge-src/`, never at the repo root, so the deploy still sees a plain static site. Details in `orbit-forge-src/README.md`.
 
 - `startube-server/` — the one backend in the repo: a separate Cloudflare Worker (R2 bucket for video files, D1 database, `ADMIN_KEY` secret) that is **not** part of the static site deploy. Setup steps are in its `README.md`.
 
 - `analytics.js` — the one shared local script in the repo, loaded by the landing page and every game. See **Analytics** below.
 
-The only external runtime dependencies in the entire repo are CDN `<script>`/`<link>` tags: the landing page loads Google Fonts (Orbitron, Press Start 2P), and `claudecraft/`, `astronomia/` and `toon studio/` load three.js from cdnjs. Note the cdnjs path uses `r128`, **not** `0.128.0` — the latter 404s. Games are otherwise dependency-free — there is no local `node_modules` to install, and any that appears is stray and should not be committed (see `.gitignore`).
+The only external runtime dependencies in the entire repo are CDN `<script>`/`<link>` tags: the landing page loads Google Fonts (Orbitron, Press Start 2P), and `claudecraft/`, `astronomia/` and `toon studio/` load three.js from cdnjs. (Orbit Forge bundles its own three.js 0.149 instead.) Note the cdnjs path uses `r128`, **not** `0.128.0` — the latter 404s. Games are otherwise dependency-free — there is no local `node_modules` to install outside `orbit-forge-src/`, and any that appears elsewhere is stray and should not be committed (see `.gitignore`).
 
 ## Running / verifying
 

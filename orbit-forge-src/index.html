@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit Forge</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script defer src="../analytics.js"></script>
+</head><body>
+<div id="build">
+ <header class="top"><h1>Orbit Forge</h1><p>Stack parts top to bottom, launch, and fly to Selene.</p><div class="mode" id="mode"><button data-m="career">Career</button><button data-m="sandbox">Sandbox</button></div><span id="sciH" class="sci"></span><button id="bFs2" style="margin-left:auto">Full screen</button></header>
+ <div class="grid">
+  <aside class="pal"><h2>Parts</h2><div class="tabs cats" id="cats" role="tablist"></div><div id="parts"></div><p class="note">Click to add under the selected part, or drag onto the rocket.</p></aside>
+  <section class="bay"><canvas id="bay3"></canvas><canvas id="bay"></canvas>
+   <div class="bayctl"><label class="pre">Template<select id="pre"></select></label><button id="clr">Clear</button></div>
+   <div class="selc" id="selc"></div></section>
+  <aside class="info">
+   <div class="tiles" id="tiles"></div>
+   <label class="apl">Autopilot<select id="apT"><option value="">Off: fly it yourself</option><option value="orbit">Fly to Terra orbit</option><option>Selene</option><option>Zin</option><option>Adrian</option><option>Urial</option></select></label><button id="launch" class="go">Launch</button>
+   <div class="tabs" id="itabs" role="tablist"><button data-t="stg" aria-selected="true">Stages</button><button data-t="tech">Tech</button><button data-t="paint">Paint</button><button data-t="saves">Saved</button><button data-t="cheat" id="tCheat">Cheats</button><button data-t="mis">Missions</button></div>
+   <div data-p="stg"><table><thead><tr><th>Stage</th><th>Δv</th><th>TWR</th><th>Burn</th><th>Mass</th></tr></thead><tbody id="stg"></tbody></table>
+    <div id="warns"></div><p class="note">Terra orbit needs about 1,700 m/s. Selene and back: about 3,600 m/s. Zin flyby: about 2,800 m/s. Urial flyby: about 3,600 m/s. Stage 1 TWR uses Terra sea-level thrust and gravity.</p></div>
+   <div data-p="tech" hidden><p class="note" id="sciL"></p><div id="tech"></div></div>
+   <div data-p="paint" hidden><input id="nm" maxlength="24" aria-label="Rocket name" placeholder="Name your rocket"><div class="note">Body</div><div class="sw" id="swB"></div><div class="note">Stripe</div><div class="sw" id="swS"></div></div>
+   <div data-p="saves" hidden><form id="svF" class="svf"><input id="svN" maxlength="30" aria-label="Design name" placeholder="Design name"><button id="svB">Save design</button></form><ul class="svl" id="svL"></ul></div>
+   <div data-p="cheat" hidden><p class="note">Sandbox only. Cheats switch off in Career.</p><label class="chk"><input type="checkbox" data-ch="fuel">Infinite fuel</label><label class="chk"><input type="checkbox" data-ch="heat">No re-entry heating</label><label class="chk"><input type="checkbox" data-ch="brk">Unbreakable parts</label><label class="chk"><input type="checkbox" data-ch="ec">Infinite power</label></div>
+   <div data-p="mis" hidden><ul class="ms" id="ms"></ul><button id="rst" style="margin-top:10px">Reset missions, science and tech</button></div>
+  </aside>
+ </div>
+</div>
+<canvas id="ghost" width="120" height="200" hidden></canvas>
+<div id="flight" hidden>
+ <canvas id="fc3"></canvas><canvas id="fc"></canvas>
+ <div class="tl hud"><dl id="tele"></dl><div class="fuel">Stage fuel<i><b id="fuelb"></b></i></div><div class="fuel">RCS fuel<i><b id="monob" style="background:#bfe8ff;width:0"></b></i></div><div class="fuel">Power<i><b id="ecb" style="background:#ffd84a;width:0"></b></i></div><div class="fuel">Heat<i><b id="heatb" style="background:#ff4a3a;width:0"></b></i></div><p id="obj"></p><p id="apS" hidden></p></div>
+ <div class="tr hud">
+  <button id="bMap">Map<kbd>M</kbd></button>
+  <div class="warp"><button id="wDn" aria-label="Slower time">−</button><span id="wL">1×</span><button id="wUp" aria-label="Faster time">+</button></div>
+  <label class="sasl">SAS<select id="sasM"><option value="off">Off</option><option value="hold">Hold</option><option value="pro">Prograde</option><option value="retro">Retrograde</option><option value="radout">Radial out</option><option value="radin">Radial in</option><option value="pitch">Tilt angle</option><option value="node">Maneuver</option></select></label><button id="bSci">Science<kbd>E</kbd></button><button id="bRcs" aria-pressed="false">RCS off<kbd>R</kbd></button><button id="bAp" aria-pressed="false">Autopilot<kbd>O</kbd></button><button id="bChute">Chute<kbd>P</kbd></button><button id="bLegs" aria-pressed="false" hidden>Legs<kbd>G</kbd></button><button id="bSolar" aria-pressed="false" hidden>Solar<kbd>K</kbd></button><button id="bFair" hidden>Fairing<kbd>Y</kbd></button><button id="bIva" aria-pressed="false">Cabin<kbd>V</kbd></button><button id="bEva" aria-pressed="false">Surface<kbd>Q</kbd></button><button id="bRov" aria-pressed="false" hidden>Rover<kbd>I</kbd></button><button id="bAbort" hidden>Abort<kbd>⌫</kbd></button><button id="bComms" aria-pressed="false">Crew<kbd>C</kbd></button><button id="bParts" aria-pressed="false">Parts<kbd>B</kbd></button><button id="bCam">Camera<kbd>U</kbd></button>
+  <button id="bFs">Full screen<kbd>F</kbd></button><button id="bRev">Revert</button><button id="bHang">Hangar</button>
+ </div>
+ <canvas id="dial" width="300" height="300"></canvas>
+ <div class="zm"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button></div>
+ <div class="bot hud">
+  <button id="rL" aria-label="Rotate left">◀</button>
+  <label class="thr">Throttle<input type="range" id="thr" min="0" max="100" value="100"><output id="thrO">100%</output></label>
+  <button id="rR" aria-label="Rotate right">▶</button>
+  <label class="thr pit">Tilt<input type="range" id="pit" min="0" max="180" value="90" aria-label="Tilt angle to hold"><output id="pitO">90°</output></label>
+  <button id="bStage" class="go">Ignite</button>
+ </div>
+ <div id="mnv" class="hud" hidden><p id="mnvH"></p>
+  <div class="mrow"><span>Prograde</span><button data-k="pro" data-v="-100">−100</button><button data-k="pro" data-v="-10">−10</button><button data-k="pro" data-v="-1">−1</button><button data-k="pro" data-v="1">+1</button><button data-k="pro" data-v="10">+10</button><button data-k="pro" data-v="100">+100</button></div>
+  <div class="mrow"><span>Radial</span><button data-k="rad" data-v="-100">−100</button><button data-k="rad" data-v="-10">−10</button><button data-k="rad" data-v="-1">−1</button><button data-k="rad" data-v="1">+1</button><button data-k="rad" data-v="10">+10</button><button data-k="rad" data-v="100">+100</button></div>
+  <div class="mrow"><span>Time</span><button data-k="t" data-v="-300">−5m</button><button data-k="t" data-v="-30">−30s</button><button data-k="t" data-v="30">+30s</button><button data-k="t" data-v="300">+5m</button><button id="mAp">Ap</button><button id="mPe">Pe</button></div>
+  <div class="mrow"><button id="mWarp">Warp to node</button><button id="mDel">Delete</button></div></div>
+ <div id="rcsPad" class="hud" hidden><span>RCS</span><button data-h="f">Forward</button><button data-h="b">Back</button><button data-h="lt">Left</button><button data-h="rt">Right</button></div>
+ <div id="comms" class="hud" hidden><div class="ch"><span>Crew comms</span><button type="button" id="cVoice" aria-pressed="true" hidden>Voices on</button></div><div id="cLog" aria-live="polite"></div><form id="cForm"><button type="button" id="cMic" aria-pressed="false" hidden>Talk</button><input id="cIn" autocomplete="off" maxlength="300" placeholder="Ask the crew anything…" aria-label="Message to the crew"><button id="cSend">Send</button></form><p id="cStat"></p></div>
+ <div id="mapP" class="hud" hidden><label>Target <select id="tgt"></select></label><button id="fT">Focus target</button><button id="fS">Focus ship</button><div id="tgtI"></div></div>
+ <div id="pm" class="hud" hidden></div>
+ <div id="toasts"></div>
+ <div id="over" hidden><div class="card"><h2>Vehicle lost</h2><p id="overMsg"></p><button id="oRev" class="go">Revert to launch</button><button id="oHang">Back to hangar</button></div></div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body></html>

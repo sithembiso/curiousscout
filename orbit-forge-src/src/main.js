@@ -1,0 +1,38 @@
+// Orbit Forge: build rockets and fly them around the Tau Ceti system.
+import './style.css';
+import './util.js';
+import './world/bodies.js';
+import './parts/parts.js';
+import { init as init_parts_career } from './parts/career.js';
+import './parts/analyze.js';
+import './build/draw2d.js';
+import './gfx/materials.js';
+import './gfx/partMesh.js';
+import './gfx/env.js';
+import { init as init_build_hangar } from './build/hangar.js';
+import './flight/ship.js';
+import './flight/physics.js';
+import './flight/autopilot.js';
+import './flight/orbit.js';
+import './gfx/clouds.js';
+import './crew/cabin.js';
+import './crew/language.js';
+import './crew/comms.js';
+import './surface/eva.js';
+import './flight/les.js';
+import './surface/rover.js';
+import './crew/people.js';
+import './crew/orders.js';
+import './crew/conversations.js';
+import './crew/voice.js';
+import './audio.js';
+import './gfx/scene.js';
+import './gfx/draw.js';
+import './ui/hud.js';
+import { init as init_ui_input } from './ui/input.js';
+import { init as init_loop } from './loop.js';
+
+init_parts_career();
+init_build_hangar();
+init_ui_input();
+init_loop();
