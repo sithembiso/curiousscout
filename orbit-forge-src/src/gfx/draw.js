@@ -37,10 +37,17 @@ pexp([
 // The whole globe of the world you're near, drawn under the ground patch
 const globeOf=B=>B===T?R3.tS:B===M?R3.mS:(R3.plan.find(o=>o.b===B)||{g:{children:[]}}).g.children[0];
 function updPatch(B){const P=R3.patch,alt=Math.hypot(S.rx,S.ry)-B.R;for(const b of BODIES){const g=!b.star&&globeOf(b);if(g)g.visible=true}if(GS.map||alt>40000){P.visible=false;return}if(B.star){P.visible=false;return}P.visible=true;P.material=B===T?R3.pT:B===M?R3.pM:B.pm;
- const fo=rovA&&S.rov&&S.rov.B===B?S.rov:null,span=clamp((alt+3000)*8/B.R,.006,.6),phi=fo?rovTh(fo):Math.atan2(S.ry,S.rx),ps0=fo?fo.ps:0,sp=(B.spin||0)*GS.t,g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,bp0=bpos(B,GS.t),ox=bp0[0]-GS.SA[0],oy=bp0[1]-GS.SA[1];let k=0;
- for(let j=0;j<NJ;j++){const v=j/(NJ-1)*2-1,ps=ps0+span*v*Math.abs(v),cp=Math.cos(ps),sz=Math.sin(ps);
-  for(let i=0;i<NI;i++){const u=i/(NI-1)*2-1,th=phi+span*u*Math.abs(u),cx=Math.cos(th)*cp,cy=Math.sin(th)*cp,lt=th-sp;pos[k]=ox+B.R*cx;pos[k+1]=oy+B.R*cy;pos[k+2]=B.R*sz;nor[k]=cx;nor[k+1]=cy;nor[k+2]=sz;dl[k]=Math.cos(lt)*cp;dl[k+1]=Math.sin(lt)*cp;dl[k+2]=sz;k+=3}}
- g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true;
+ const fo=rovA&&S.rov&&S.rov.B===B?S.rov:null,span=clamp((alt+3000)*8/B.R,.006,.6),phi=fo?rovTh(fo):Math.atan2(S.ry,S.rx),ps0=fo?fo.ps:0,sp=(B.spin||0)*GS.t,bp0=bpos(B,GS.t),ox=bp0[0]-GS.SA[0],oy=bp0[1]-GS.SA[1];
+ // The patch is built in the world's own turning frame, relative to its centre point on the surface (so the numbers
+ // stay small and precise), and only rebuilt when the ship has moved away from that centre or the span has changed.
+ // Each frame only its position and turn are set.
+ const lon0=phi-sp,U=P.userData;
+ if(U.B!==B||Math.abs(span/U.span-1)>.05||Math.abs(Math.atan2(Math.sin(lon0-U.lon),Math.cos(lon0-U.lon)))*Math.cos(ps0)>span*.05||Math.abs(ps0-U.ps)>span*.05){
+  pb('draw.patchbuild');const g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,c0=Math.cos(ps0),cx0=Math.cos(lon0)*c0*B.R,cy0=Math.sin(lon0)*c0*B.R,cz0=Math.sin(ps0)*B.R;let k=0;
+  for(let j=0;j<NJ;j++){const v=j/(NJ-1)*2-1,ps=ps0+span*v*Math.abs(v),cp=Math.cos(ps),sz=Math.sin(ps);
+   for(let i=0;i<NI;i++){const u=i/(NI-1)*2-1,lt=lon0+span*u*Math.abs(u),dx=Math.cos(lt)*cp,dy=Math.sin(lt)*cp;pos[k]=B.R*dx-cx0;pos[k+1]=B.R*dy-cy0;pos[k+2]=B.R*sz-cz0;nor[k]=dl[k]=dx;nor[k+1]=dl[k+1]=dy;nor[k+2]=dl[k+2]=sz;k+=3}}
+  g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=g.attributes.dirL.needsUpdate=true;Object.assign(U,{B,span,lon:lon0,ps:ps0,c:[cx0,cy0,cz0]});pe('draw.patchbuild')}
+ const cs=Math.cos(sp),sn=Math.sin(sp),[qx,qy,qz]=U.c;P.position.set(ox+cs*qx-sn*qy,oy+sn*qx+cs*qy,qz);P.rotation.set(0,0,sp);
  // When the patch reaches past the horizon the globe is hidden under it, but the GPU would still shade every
  // pixel of it (the log depth buffer stops it skipping hidden pixels), so don't draw it.
  const c=R3.cam.position,ch=Math.max(1,Math.hypot(c.x-ox,c.y-oy,c.z)-B.R),hz=Math.sqrt(2*B.R*ch),arc=span*B.R,fc=fo?R3.rovG.position:null,off=Math.hypot(c.x-(fc?fc.x:0),c.y-(fc?fc.y:0),c.z-(fc?fc.z:0));
