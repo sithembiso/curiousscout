@@ -152,22 +152,25 @@ function mergeStatic(root){root.updateMatrixWorld(true);const inv=new THREE.Matr
   const mg=mergeGeometries(geos);if(!mg)continue;geos.forEach(g=>g.dispose());const a=list[0],o=new THREE.Mesh(mg,a.material);o.castShadow=a.castShadow;o.receiveShadow=a.receiveShadow;for(const x of list)x.parent.remove(x);root.add(o)}}
 export const PL_U={value:null};
 export const PLC={Zin:{kind:3,gcols:['#6e4a2c','#a8733f','#000'],cols:['#ecd8a2','#c8a058','#fff0c8'],atm:'#ffcf80',sky:[.62,.45,.2],fog:9e-5},Adrian:{kind:1,cols:['#1d4b86','#4b7a37','#8a7350'],atm:'#7fb0ff',sky:[.32,.48,.78],fog:2.2e-5},Urial:{kind:2,cols:['#4cc2bc','#2b88aa','#8fe0d4'],atm:'#7fe8dc',sky:[.3,.6,.62],fog:1.5e-5}};
+// Worlds far from the ship sit ~1e11 m out, past what a GPU float can place to better than ~16 km. So work
+// relative to the camera: modelViewMatrix is built on the CPU in double precision, and vR is the camera-to-point
+// vector in world axes (small near the camera, where precision matters).
 const PL_V=`#include <common>
 #include <logdepthbuf_pars_vertex>
-attribute vec3 dirL;varying vec3 vW,vN,vD;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);vD=dirL;gl_Position=projectionMatrix*viewMatrix*w;
+attribute vec3 dirL;varying vec3 vR,vN,vD;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);vR=transpose(mat3(viewMatrix))*mv.xyz;vN=normalize(mat3(modelMatrix)*normal);vD=dirL;gl_Position=projectionMatrix*mv;
 #include <logdepthbuf_vertex>
 }`;
 function planetMat(kind,cols,atm,o={}){if(!PL_U.value)PL_U.value=new THREE.Vector3();return new THREE.ShaderMaterial({uniforms:{uStar:PL_U,uKind:{value:kind},uA:{value:new THREE.Color(cols[0]).convertSRGBToLinear()},uB:{value:new THREE.Color(cols[1]).convertSRGBToLinear()},uC:{value:new THREE.Color(cols[2]).convertSRGBToLinear()},uAtm:{value:new THREE.Color(atm).convertSRGBToLinear()},uAlpha:{value:o.alpha||1}},
  transparent:!!o.alpha,side:o.side||THREE.FrontSide,depthWrite:!o.alpha,vertexShader:PL_V,
  fragmentShader:`#include <common>
 #include <logdepthbuf_pars_fragment>
-uniform vec3 uStar,uA,uB,uC,uAtm;uniform float uKind,uAlpha;varying vec3 vW,vN,vD;
+uniform vec3 uStar,uA,uB,uC,uAtm;uniform float uKind,uAlpha;varying vec3 vR,vN,vD;
 float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){float s=0.,a=.5;for(int i=0;i<6;i++){s+=a*n3(p);p=p*2.03+vec3(1.7,9.2,3.1);a*=.5;}return s;}
 void main(){
 #include <logdepthbuf_fragment>
- vec3 d=normalize(vD),n=normalize(vN),L=normalize(uStar-vW),V=normalize(cameraPosition-vW);float lat=d.z,nl=dot(n,L),dist=length(cameraPosition-vW),fine=fbm(d*1400.)*smoothstep(90000.,4000.,dist);vec3 col;float lit;
+ vec3 d=normalize(vD),n=normalize(vN),L=normalize(uStar-cameraPosition-vR),V=normalize(-vR);float lat=d.z,nl=dot(n,L),dist=length(vR),fine=fbm(d*1400.)*smoothstep(90000.,4000.,dist);vec3 col;float lit;
  if(uKind<.5){float w=fbm(d*2.5+vec3(0.,0.,lat*3.)),f=fbm(d*4.+vec3(w*2.,w,0.)),b=sin(lat*11.+f*5.)*.5+.5;col=mix(uA,uB,clamp(b*.55+f*.6-.15,0.,1.));lit=smoothstep(-.25,.6,nl);}
  else if(uKind<1.5){float h=fbm(d*2.2)+fbm(d*9.)*.25+fine*.12,land=smoothstep(.62,.655,h),veg=fbm(d*5.+3.);vec3 gr=mix(uB,uC,smoothstep(.42,.68,veg))*(.8+.4*fine);col=mix(uA*(.6+.5*smoothstep(.45,.62,h)),gr,land);
   col=mix(col,vec3(.9,.93,.97),smoothstep(.84,.9,abs(lat)+fbm(d*6.)*.08));float cl=smoothstep(.56,.76,fbm(d*4.+vec3(0.,0.,7.)))*smoothstep(30000.,120000.,dist);col=mix(col,vec3(.95),cl*.75);lit=max(nl,0.);}
@@ -181,13 +184,13 @@ void main(){
 function haloMat(col){if(!PL_U.value)PL_U.value=new THREE.Vector3();return new THREE.ShaderMaterial({uniforms:{uStar:PL_U,uC:{value:new THREE.Color(col).convertSRGBToLinear()}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
  vertexShader:`#include <common>
 #include <logdepthbuf_pars_vertex>
-varying vec3 vW,vN;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;
+varying vec3 vR,vN;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);vR=transpose(mat3(viewMatrix))*mv.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*mv;
 #include <logdepthbuf_vertex>
 }`,fragmentShader:`#include <common>
 #include <logdepthbuf_pars_fragment>
-uniform vec3 uStar,uC;varying vec3 vW,vN;void main(){
+uniform vec3 uStar,uC;varying vec3 vR,vN;void main(){
 #include <logdepthbuf_fragment>
- vec3 n=normalize(vN),V=normalize(cameraPosition-vW),L=normalize(uStar-vW);float rim=pow(1.-abs(dot(n,V)),2.2),day=smoothstep(-.35,.5,dot(n,L));gl_FragColor=vec4(uC*rim*day*1.3,1.);
+ vec3 n=normalize(vN),V=normalize(-vR),L=normalize(uStar-cameraPosition-vR);float rim=pow(1.-abs(dot(n,V)),2.2),day=smoothstep(-.35,.5,dot(n,L));gl_FragColor=vec4(uC*rim*day*1.3,1.);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`})}

@@ -12,7 +12,7 @@ import { S, elems, eng, shipAbs, sideY } from '../flight/ship.js';
 import { nodeInfo } from '../flight/orbit.js';
 import { cloudsHalf, updCumulus } from './clouds.js';
 import { lowPass, makeLow } from './lowres.js';
-import { IVA, ivaCams } from '../crew/cabin.js';
+import { IVA, ivaCams, ensureIVA } from '../crew/cabin.js';
 import { eva, evaCam } from '../surface/eva.js';
 import { rovA, rovCam, rovDraw, rovTh } from '../surface/rover.js';
 import { A_BM, A_BR, A_HM, A_HR, NI, NJ, PLC, PL_U, R3, SUN } from './scene.js';
@@ -104,7 +104,21 @@ function renderBands(r,sc,cam){const n0=cam.near,f0=cam.far,K=Math.log(f0/n0),np
   r.render(sc,cam)}
  for(let j=0;j<bandL.length;j+=3)bandL[j].visible=true;pc('band skips',hid);
  cam.near=n0;cam.far=f0;cam.updateProjectionMatrix();r.autoClear=ac;r.shadowMap.autoUpdate=su;sc.background=bg}
-export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.clientHeight;GS.SA=shipAbs();const[sx,sy]=GS.SA,rr=Math.hypot(S.rx,S.ry),alt=rr-B.R,ux=S.rx/rr,uy=S.ry/rr;
+// The first look at the map, another world or the cabin used to freeze while its shaders compiled (slow on
+// Windows, where ANGLE turns each one into Direct3D). 1.5 s after flight starts (clear of the launch itself), compile everything in the
+// background instead: every object, hidden or not, plus the cabin. compileAsync doesn't block the frame.
+let warmT=0;
+function warm(R){const back=[];// the air glow and 3D clouds may be in their half-res pass's own scene: put them home while compiling
+ for(const[m,home]of[[R.atm,R.tG],[R.cumulus,R.sc]])if(m&&m.parent!==home){back.push([m,m.parent,m.position.clone()]);home.add(m);if(home!==R.sc)m.position.set(0,0,0)}
+ const hid=[];R.sc.traverse(o=>{if(!o.visible){hid.push(o);o.visible=true}});
+ const cv={};for(const n of['atm','cloud','cumulus'])if(R[n])cv[n]=R[n].material.side;
+ const jobs=[R.r.compileAsync(R.sc,R.cam)];
+ for(const n in cv){const M=R[n].material;M.side=cv[n]===THREE.BackSide?THREE.FrontSide:THREE.BackSide;M.needsUpdate=true}// both sides: shells flip side between inside and outside
+ jobs.push(R.r.compileAsync(R.sc,R.cam));for(const n in cv){R[n].material.side=cv[n];R[n].material.needsUpdate=true}
+ for(const o of hid)o.visible=false;for(const[m,par,pos]of back){par.add(m);m.position.copy(pos)}
+ try{const I=ensureIVA(),h2=[];I.sc.traverse(o=>{if(!o.visible){h2.push(o);o.visible=true}});jobs.push(R.r.compileAsync(I.sc,I.cam));for(const o of h2)o.visible=false}catch(e){}
+ Promise.all(jobs).catch(()=>{})}
+export function draw(){if(warmT>=0){const t=performance.now();if(!warmT)warmT=t;else if(t-warmT>1500){warmT=-1;warm(R3)}}const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.clientHeight;GS.SA=shipAbs();const[sx,sy]=GS.SA,rr=Math.hypot(S.rx,S.ry),alt=rr-B.R,ux=S.rx/rr,uy=S.ry/rr;
  SUN.set(-sx,-sy,0).normalize();if(!PL_U.value)PL_U.value=new THREE.Vector3();PL_U.value.set(-sx,-sy,0);
  R.r.setSize(w,h,false);R.cam.aspect=w/h;R.cam.near=GS.map?Math.max(.1,GS.mapD*1e-6):.1;R.cam.far=GS.map?Math.max(3e9,GS.mapD*40):3e9;R.cam.updateProjectionMatrix();
  const tp=bpos(T,GS.t),mp=bpos(M,GS.t);R.tG.position.set(tp[0]-sx,tp[1]-sy,0);R.tG.rotation.z=T.spin*GS.t;R.mG.position.set(mp[0]-sx,mp[1]-sy,0);R.mG.rotation.z=M.spin*GS.t;
