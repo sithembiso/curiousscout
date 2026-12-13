@@ -15,6 +15,7 @@ import { eva, evaCam } from '../surface/eva.js';
 import { rovA, rovCam, rovDraw, rovTh } from '../surface/rover.js';
 import { A_BM, A_BR, A_HM, A_HR, NI, NJ, PLC, PL_U, R3, SUN } from './scene.js';
 import { fdur, mapFocus } from '../ui/hud.js';
+import { gpuBeg, gpuEnd, pb, pe } from '../perf.js';
 
 function updPatch(B){const P=R3.patch,alt=Math.hypot(S.rx,S.ry)-B.R;if(GS.map||alt>40000){P.visible=false;return}if(B.star){P.visible=false;return}P.visible=true;P.material=B===T?R3.pT:B===M?R3.pM:B.pm;
  const fo=rovA&&S.rov&&S.rov.B===B?S.rov:null,span=clamp((alt+3000)*8/B.R,.006,.6),phi=fo?rovTh(fo):Math.atan2(S.ry,S.rx),ps0=fo?fo.ps:0,sp=(B.spin||0)*GS.t,g=P.geometry,pos=g.attributes.position.array,nor=g.attributes.normal.array,dl=g.attributes.dirL.array,bp0=bpos(B,GS.t),ox=bp0[0]-GS.SA[0],oy=bp0[1]-GS.SA[1];let k=0;
@@ -59,7 +60,7 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
   const u=R.glow.material.uniforms;u.uT.value=tt;u.uK.value=k;u.uDia.value=0;u.uL.value=4}
  for(const d of GS.debris){if(!d.mesh){d.mesh=d.shell?shellHalf(d.shell):rocketGroup(d.st);R.debG.add(d.mesh)}const b=bpos(d.body,GS.t);d.mesh.position.set(b[0]+d.rx-sx,b[1]+d.ry-sy,0);d.mesh.rotation.set(0,0,d.ang-PI/2)}
  for(const m of [...R.debG.children])if(!GS.debris.some(d=>d.mesh===m)){R.debG.remove(m);disposeG(m)}
- fillP(R.smoke,GS.fx.filter(p=>!p.add),sx,sy);fillP(R.fire,GS.fx.filter(p=>p.add),sx,sy);const ps=h/(2*Math.tan(R.cam.fov*PI/360))*R.r.getPixelRatio();R.smoke.material.uniforms.uScale.value=R.fire.material.uniforms.uScale.value=ps;
+ pb('draw.particles');fillP(R.smoke,GS.fx.filter(p=>!p.add),sx,sy);fillP(R.fire,GS.fx.filter(p=>p.add),sx,sy);pe('draw.particles');const ps=h/(2*Math.tan(R.cam.fov*PI/360))*R.r.getPixelRatio();R.smoke.material.uniforms.uScale.value=R.fire.material.uniforms.uScale.value=ps;
  const cam=R.cam;if(R.rk){const pi=GS.stack.findIndex(q=>q.id==='pod');R.rk.children.forEach((c,i)=>{c.visible=c.userData.shell?!(GS.iva&&!GS.map):!(GS.iva&&!GS.map&&i<=pi)})}
  if(R.evaG)R.evaG.visible=false;rovDraw(R);if(rovA&&!GS.map&&!S.dead&&R.rovG&&R.rovG.visible)rovCam(R);else if(eva&&!GS.map&&!S.dead&&R.evaG)evaCam(R,w,h,ux,uy,rr);else if(GS.iva&&!GS.map&&!S.dead&&IVA)ivaCams(R,w,h,sunAt(sx,sy,0),.5);else if(!GS.map&&GS.rcam>0&&!S.dead&&shipCam(R)){}else if(!GS.map){cam.fov=50;const ex=uy,ey=-ux,cp=Math.cos(GS.camP),spp=Math.sin(GS.camP);cam.position.set(GS.camD*(cp*Math.sin(GS.camY)*ex+spp*ux),GS.camD*(cp*Math.sin(GS.camY)*ey+spp*uy),GS.camD*cp*Math.cos(GS.camY));cam.up.set(ux,uy,0);cam.lookAt(0,0,0)}
  else{cam.fov=50;const b=mapFocus(),tx=b[0]-sx,ty=b[1]-sy,cp=Math.cos(GS.mapP);cam.position.set(tx+GS.mapD*cp*Math.cos(GS.mapY),ty+GS.mapD*cp*Math.sin(GS.mapY),GS.mapD*Math.sin(GS.mapP));cam.up.set(0,0,1);cam.lookAt(tx,ty,0)}
@@ -79,11 +80,12 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
   for(const o of R.plan)if(o.cl){const ins=B===ZIN&&alt<42000&&!GS.map;o.cl.material.uniforms.uAlpha.value=ins?.9:.97;o.cl.material.side=ins?THREE.BackSide:THREE.FrontSide}}
  const outside=calt>=69000||GS.map;R.atm.material.side=outside?THREE.FrontSide:THREE.BackSide;R.atm.renderOrder=outside?5:2;R.atm.material.uniforms.uCenter.value.set(tp[0]-sx,tp[1]-sy,0);
  R.cloud.visible=B===T&&(GS.map||calt>0);const cu=R.cloud.material.uniforms;cu.uT.value=GS.t;cu.uSunC.value.setRGB(2.4*gS[0],2.4*gS[1],2.4*gS[2]);cu.uAmb.value.setRGB(.008+.3*skyK,.01+.34*skyK,.014+.4*skyK);
- updCumulus(R,cw,tp,sx,sy,camSun,skyK,gS);if(GS.iva&&IVA)IVA.sc.children.find(o=>o.isHemisphereLight).intensity=.08+.3*skyK;
+ pb('draw.clouds');updCumulus(R,cw,tp,sx,sy,camSun,skyK,gS);pe('draw.clouds');if(GS.iva&&IVA)IVA.sc.children.find(o=>o.isHemisphereLight).intensity=.08+.3*skyK;
  for(const P of[R.smoke,R.fire]){const u=P.material.uniforms;u.uSunC.value.setRGB(3*shipSun[0],3*shipSun[1],3*shipSun[2]);u.uAmb.value.setRGB(.05+.35*skyK,.055+.4*skyK,.06+.48*skyK)}
  R.site.visible=B===T&&alt<40000&&!GS.map;R.stars.material.opacity=clamp(1-rho*3-csun*rho*8,0,1)*(GS.map?1:.85);R.stars.position.copy(cam.position);
  const sd=1e7;R.sunS.position.set(cam.position.x+SUN.x*sd,cam.position.y+SUN.y*sd,cam.position.z+SUN.z*sd);R.sunS.scale.setScalar(sd*.12);R.sunS.material.color.setRGB(6*camSun[0]+.001,5.6*camSun[1]+.001,5*camSun[2]+.001);R.sunS.visible=csun>0&&!GS.map;
- R.r.toneMappingExposure=GS.map?1:.9;updPatch(B);R.r.render(R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}
+ R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');gpuBeg(R.r);R.r.render(R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();pe('draw.render');
+ pb('draw.overlay2d');
  let w2,h2;[GS.ctx,w2,h2]=fit($('#fc'));GS.W=w2;GS.H=h2;GS.ctx.clearRect(0,0,GS.W,GS.H);
  if(GS.map&&!S.dead){const bb=bpos(B,GS.t),el=elems(S.rx,S.ry,S.vx,S.vy,B.mu),lim=B.par?B.soi:1e13,OC='#8fd0ff',PC='#f0b46a',NC='#ff9a5a',pxm=GS.H/(2*Math.tan(R.cam.fov*PI/360)*GS.mapD);GS.MAPHIT=[];
   for(const b of BODIES){if(!b.par)continue;const pp=bpos(b.par,GS.t),bp=bpos(b,GS.t);if(b.a*pxm<8)continue;ringW(pp[0],pp[1],b.a,b===GS.TGT?'rgba(255,214,120,.5)':'rgba(255,255,255,.14)');if(b.soi*pxm>10)ringW(bp[0],bp[1],b.soi,'rgba(200,205,215,.28)',[4,6])}
@@ -103,7 +105,7 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
    if(rp<80){GS.ctx.fillStyle=b===GS.TGT?'#ffd678':'rgba(230,235,245,.85)';GS.ctx.font='600 12px "Barlow Semi Condensed",sans-serif';GS.ctx.textAlign='left';GS.ctx.fillText(b.name.toUpperCase()+(b===GS.TGT?' · TARGET':''),q[0]+Math.max(8,rp+5),q[1]+4)}}
   const q=ts(sx,sy);if(q){GS.ctx.strokeStyle='#ffffff';GS.ctx.lineWidth=1.5;GS.ctx.beginPath();GS.ctx.moveTo(q[0],q[1]-7);GS.ctx.lineTo(q[0]+6,q[1]+5);GS.ctx.lineTo(q[0]-6,q[1]+5);GS.ctx.closePath();GS.ctx.stroke()}
   if(!S.landed&&!S.node){GS.ctx.fillStyle='rgba(220,226,235,.7)';GS.ctx.font='13px "Barlow Semi Condensed",sans-serif';GS.ctx.textAlign='center';GS.ctx.fillText('Click your orbit to plan a maneuver · click a world to target it · scroll to zoom out to the whole system',GS.W/2,GS.H-90)}}
- drawDial()}
+ drawDial();pe('draw.overlay2d')}
 function drawDial(){const cv=$('#dial'),c=cv.getContext('2d'),D=cv.width/2,R=D*.86;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);const cx=D,cy=D;
  const bz=c.createRadialGradient(cx,cy-D*.3,D*.2,cx,cy,D);bz.addColorStop(0,'#3a3e45');bz.addColorStop(1,'#15171b');c.fillStyle=bz;c.beginPath();c.arc(cx,cy,D-1,0,7);c.fill();
  c.save();c.beginPath();c.arc(cx,cy,R,0,7);c.clip();

@@ -10,6 +10,7 @@ import { SUNK, cyl, mat, texs } from '../gfx/materials.js';
 import { animDep, disposeG, partMesh, rocketGroup, truss } from '../gfx/partMesh.js';
 import { setupR, studioEnv } from '../gfx/env.js';
 import { apNeed } from '../flight/autopilot.js';
+import { gpuBeg, gpuEnd } from '../perf.js';
 import { envK } from '../gfx/draw.js';
 
 let ICON=null;
@@ -21,6 +22,7 @@ function prev(cv,id){if(!THREE)return;if(!ICON){const r=new THREE.WebGLRenderer(
 export function fit(cv){const d=devicePixelRatio||1,r=cv.getBoundingClientRect();if(cv.width!==Math.round(r.width*d)||cv.height!==Math.round(r.height*d)){cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}const c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);return[c,r.width,r.height]}
 let bayHit=null;
 const bay3={};
+export const bayRenderer=()=>bay3.r,bayScene=()=>bay3.sc;
 const TILT=.13;
 export function initBay3(){const r=new THREE.WebGLRenderer({canvas:$('#bay3'),antialias:true});setupR(r);r.setClearColor('#0b0d10');const sc=new THREE.Scene();sc.environment=studioEnv(r);
  const T_=texs(),conc=T_.concrete.clone();conc.needsUpdate=true;conc.repeat.set(30,30);conc.encoding=THREE.sRGBEncoding;
@@ -46,7 +48,7 @@ export function renderBay(dt){if(!bay3.r)return;SUNK.value.setRGB(1,1,1);envK(.4
  const base=-H/2-1.2;bay3.floor.position.y=base-2.2;bay3.wall.position.y=base+43;bay3.pad.position.y=-H/2;
  const th=Math.ceil(H+1);if(th!==bay3.th){if(bay3.tower){bay3.sc.remove(bay3.tower);disposeG(bay3.tower)}bay3.tower=truss(th,2.2,'#8a6a45');bay3.sc.add(bay3.tower);bay3.th=th}bay3.tower.position.set(-4.6,base-2.2,-1.5);
  bay3.key.target.position.set(0,0,0);bay3.key.position.set(30,H/2+22,14);bay3.fill.target.position.set(0,0,0);bay3.rim.target.position.set(0,0,0);bay3.key.shadow.camera.far=200;
- if(bay3.rk){bay3.spin+=dt*.35;bay3.rk.rotation.y=bay3.spin}bay3.r.render(bay3.sc,cam)}
+ if(bay3.rk){bay3.spin+=dt*.35;bay3.rk.rotation.y=bay3.spin}gpuBeg(bay3.r);bay3.r.render(bay3.sc,cam);gpuEnd()}
 let cat=store.get('of-cat','cmd');
 export function renderBuild(){const st=toSt(GS.bp),A=analyze(st),dv=A.reduce((s,a)=>s+a.dv,0);
  $('#stg').innerHTML=A.map((a,i)=>`<tr><td>${i+1}</td><td>${Math.round(a.dv).toLocaleString()} m/s</td><td>${a.th?a.twr.toFixed(2):'–'}</td><td>${a.th?Math.round(a.burn)+' s':'–'}</td><td>${a.m0.toFixed(1)} t</td></tr>`).join('');
