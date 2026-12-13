@@ -9,7 +9,7 @@ import { animDep, disposeG, rocketGroup, shellHalf, shipCam } from './partMesh.j
 import { fit } from '../build/hangar.js';
 import { S, elems, eng, shipAbs, sideY } from '../flight/ship.js';
 import { nodeInfo } from '../flight/orbit.js';
-import { updCumulus } from './clouds.js';
+import { cloudsHalf, updCumulus } from './clouds.js';
 import { IVA, ivaCams } from '../crew/cabin.js';
 import { eva, evaCam } from '../surface/eva.js';
 import { rovA, rovCam, rovDraw, rovTh } from '../surface/rover.js';
@@ -19,7 +19,7 @@ import { expOff, expOn, gpuBeg, gpuEnd, pb, pe, pexp } from '../perf.js';
 // switches in the performance panel (F3): each hides a feature from the 3D render
 const hide=o=>[o,'visible',false];
 pexp([
- {n:'3D clouds',objs:R=>[hide(R.cumulus)]},
+ {n:'3D clouds',objs:R=>[hide(R.cumulus),hide(R.cuQ)]},
  {n:'Cloud layer',objs:R=>[hide(R.cloud),...R.plan.filter(o=>o.cl).map(o=>hide(o.cl))]},
  {n:'Air glow',objs:R=>[hide(R.atm),...R.plan.map(o=>hide(o.ha))]},
  {n:'Shadows',objs:R=>[[R.sun,'castShadow',false]]},
@@ -106,7 +106,7 @@ export function draw(){const R=R3,B=S.body,cv=$('#fc3'),w=cv.clientWidth,h=cv.cl
  for(const P of[R.smoke,R.fire]){const u=P.material.uniforms;u.uSunC.value.setRGB(3*shipSun[0],3*shipSun[1],3*shipSun[2]);u.uAmb.value.setRGB(.05+.35*skyK,.055+.4*skyK,.06+.48*skyK)}
  R.site.visible=B===T&&alt<40000&&!GS.map;R.stars.material.opacity=clamp(1-rho*3-csun*rho*8,0,1)*(GS.map?1:.85);R.stars.position.copy(cam.position);
  const sd=1e7;R.sunS.position.set(cam.position.x+SUN.x*sd,cam.position.y+SUN.y*sd,cam.position.z+SUN.z*sd);R.sunS.scale.setScalar(sd*.12);R.sunS.material.color.setRGB(6*camSun[0]+.001,5.6*camSun[1]+.001,5*camSun[2]+.001);R.sunS.visible=csun>0&&!GS.map;
- R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);R.r.render(R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
+ R.r.toneMappingExposure=GS.map?1:.9;pb('draw.patch');updPatch(B);pe('draw.patch');pb('draw.render');expOff(R);gpuBeg(R.r);cloudsHalf(R,cam);R.r.render(R.sc,cam);if(GS.iva&&!GS.map&&!S.dead&&IVA){R.r.autoClear=false;R.r.clearDepth();const sk=SUNK.value.clone();SUNK.value.setRGB(1,1,1);R.r.render(IVA.sc,IVA.cam);SUNK.value.copy(sk);R.r.autoClear=true}gpuEnd();expOn();pe('draw.render');
  pb('draw.overlay2d');
  let w2,h2;[GS.ctx,w2,h2]=fit($('#fc'));GS.W=w2;GS.H=h2;GS.ctx.clearRect(0,0,GS.W,GS.H);
  if(GS.map&&!S.dead){const bb=bpos(B,GS.t),el=elems(S.rx,S.ry,S.vx,S.vy,B.mu),lim=B.par?B.soi:1e13,OC='#8fd0ff',PC='#f0b46a',NC='#ff9a5a',pxm=GS.H/(2*Math.tan(R.cam.fov*PI/360)*GS.mapD);GS.MAPHIT=[];
