@@ -1421,6 +1421,128 @@ function loadPlanetPhotos() {
     im.src = PLANET_PHOTO_SRC[t];
   })));
 }
+/*
+ * Worlds no spacecraft has photographed (every invented kind in the menu, and
+ * the far dwarf planets) are still made from real pictures: each is built from
+ * the map of the real world most like it, recoloured to its own palette (the
+ * picture's light and dark kept, so every crater, ridge and band is real
+ * terrain), turned to a different longitude for each variant and, for some,
+ * turned upside down, so that it is its own place.
+ *   from: the photographed world it is made from
+ *   pal: the colour ramp its brightness is laid onto, keep: how much of the
+ *        source's own colour stays (1 = all of it)
+ *   flip: north and south swapped, gain: contrast, at: a patch of colour
+ */
+const PHOTO_LIKE = {
+  desert_world: { from: 'sol_mars', keep: 0.35, pal: [[0, [96, 70, 44]], [0.5, [186, 150, 102]], [1, [238, 216, 172]]] },
+  sol_gonggong: { from: 'sol_mars', keep: 0.2, flip: true, pal: [[0, [70, 30, 24]], [0.6, [150, 70, 50]], [1, [210, 130, 100]]] },
+  ice_world: { from: 'sol_europa', keep: 0.7, flip: true },
+  dwarf_planet: { from: 'sol_charon', keep: 0.3, pal: [[0, [96, 88, 84]], [0.6, [176, 168, 160]], [1, [236, 232, 228]]] },
+  sol_eris: { from: 'sol_triton', keep: 0, pal: [[0, [170, 170, 176]], [1, [252, 252, 255]]] },
+  sol_haumea: { from: 'sol_charon', keep: 0, flip: true, pal: [[0, [160, 158, 156]], [1, [250, 250, 252]]] },
+  sol_makemake: { from: 'sol_pluto', keep: 0.2, flip: true, pal: [[0, [120, 70, 50]], [0.6, [208, 160, 128]], [1, [240, 220, 200]]] },
+  sol_sedna: { from: 'sol_charon', keep: 0, pal: [[0, [80, 22, 14]], [0.6, [170, 66, 42]], [1, [222, 124, 92]]] },
+  sol_quaoar: { from: 'sol_triton', keep: 0, flip: true, pal: [[0, [90, 56, 42]], [1, [200, 152, 126]]] },
+  sol_leleakuhonua: { from: 'sol_titania', keep: 0, pal: [[0, [130, 104, 96]], [1, [224, 212, 202]]] },
+  sol_dysnomia: { from: 'sol_umbriel', keep: 0, pal: [[0, [26, 24, 24]], [1, [96, 92, 90]]] },
+  lava_world: { from: 'sol_io', keep: 0, gain: 1.3, pal: [[0, [14, 10, 10]], [0.45, [44, 32, 28]], [0.72, [96, 46, 26]], [0.88, [220, 96, 30]], [1, [255, 190, 90]]] },
+  chthonian: { from: 'sol_mercury', keep: 0, flip: true, pal: [[0, [40, 22, 18]], [0.6, [120, 66, 48]], [1, [196, 120, 90]]] },
+  iron_world: { from: 'sol_mercury', keep: 0, pal: [[0, [70, 72, 78]], [0.6, [150, 152, 158]], [1, [214, 216, 222]]] },
+  carbon_world: { from: 'sol_callisto', keep: 0, gain: 1.2, pal: [[0, [10, 10, 12]], [0.7, [48, 46, 50]], [1, [150, 150, 160]]] },
+  rogue_planet: { from: 'sol_ganymede', keep: 0.2, pal: [[0, [20, 24, 34]], [0.6, [70, 82, 104]], [1, [150, 166, 190]]] },
+  moon: { from: 'sol_luna', keep: 1, flip: true },
+  theia: { from: 'sol_luna', keep: 0.3, pal: [[0, [70, 56, 46]], [0.6, [150, 130, 112]], [1, [214, 198, 182]]] },
+  asteroid: { from: 'sol_phobos', keep: 0.6 },
+  comet: { from: 'sol_deimos', keep: 0, pal: [[0, [24, 22, 22]], [1, [110, 104, 100]]] },
+  gas_giant: { from: 'sol_jupiter', keep: 1, flip: true },
+  ringed_giant: { from: 'sol_saturn', keep: 1 },
+  super_puff: { from: 'sol_saturn', keep: 0.2, flip: true, pal: [[0, [190, 130, 150]], [0.6, [240, 196, 210]], [1, [255, 236, 242]]] },
+  ice_giant: { from: 'sol_neptune', keep: 0.5, flip: true, pal: [[0, [40, 110, 170]], [1, [130, 200, 236]]] },
+  planet_nine: { from: 'sol_uranus', keep: 0, pal: [[0, [36, 26, 76]], [0.5, [52, 38, 100]], [1, [78, 62, 130]]] },
+  hycean_world: { from: 'sol_neptune', keep: 0, pal: [[0, [30, 96, 120]], [0.6, [90, 170, 196]], [1, [170, 226, 240]]] },
+  ocean_world: { from: 'sol_ganymede', keep: 0, pal: [[0, [16, 24, 30]], [1, [90, 100, 96]]] },
+  eyeball_world: { from: 'sol_europa', keep: 0.6, flip: true, at: { u: 0.5, v: 0.5, r: 0.26, col: [22, 60, 92] } },
+  sol_proxima_b: { from: 'sol_europa', keep: 0.4, at: { u: 0.5, v: 0.5, r: 0.24, col: [26, 52, 70] } }
+};
+/** The photograph a world is drawn from: its own, or the one it is made from. */
+const photoFor = (type) => PLANET_PHOTO[type] || (PHOTO_LIKE[type] && PLANET_PHOTO[PHOTO_LIKE[type].from]) || null;
+/** Paint a made-up world from a real one's picture, as PHOTO_LIKE says. */
+function paintLikePhoto(ctx, W, H, type, variant) {
+  const L = PHOTO_LIKE[type], im = PLANET_PHOTO[L.from];
+  const cv = newCanvas(W, H), c2 = cv.getContext('2d');
+  paintPlanetPhoto(c2, W, H, im, L.from);
+  const src = c2.getImageData(0, 0, W, H).data;
+  const img = ctx.createImageData(W, H), d = img.data;
+  const shift = Math.round(W * (0.17 + 0.29 * variant)) % W;
+  const gain = L.gain || 1;
+  for (let y = 0; y < H; y++) {
+    const sy = L.flip ? H - 1 - y : y;
+    for (let x = 0; x < W; x++) {
+      const si = (sy * W + (x + shift) % W) * 4, i = (y * W + x) * 4;
+      let r = src[si], g = src[si + 1], b = src[si + 2];
+      if (L.pal) {
+        const lum = clamp(((r * 0.3 + g * 0.59 + b * 0.11) / 255 - 0.5) * gain + 0.5, 0, 1);
+        const c = ramp(L.pal, lum);
+        r = lerp(c[0], r, L.keep); g = lerp(c[1], g, L.keep); b = lerp(c[2], b, L.keep);
+      }
+      if (L.at) {
+        // a world locked to its star: the open sea under the noon sun
+        const dx = (x / W - L.at.u) * 2, dy = (y / H - L.at.v);
+        const k = smoothstep(clamp(1 - Math.hypot(dx * Math.cos((0.5 - y / H) * Math.PI), dy) / L.at.r, 0, 1));
+        r = lerp(r, L.at.col[0], k); g = lerp(g, L.at.col[1], k); b = lerp(b, L.at.col[2], k);
+      }
+      d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const hgt = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) hgt[i] = 0.35 + 0.3 * (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
+  return hgt;
+}
+/*
+ * A world like the Earth keeps its own invented continents and seas, but its
+ * land is real ground: each spot is coloured with a patch of the Earth's own
+ * Blue Marble picture from the same latitude (the rain forest of the tropics,
+ * the deserts of the subtropics, the green and the taiga of the middle
+ * latitudes, the tundra and ice towards the poles), taken from a stretch of
+ * the Earth's land chosen afresh for each patch, so it is no copy of the Earth.
+ */
+let EARTH_LAND = null;
+function earthLandRows() {
+  if (EARTH_LAND) return EARTH_LAND;
+  const W = 1024, H = 512, cv = newCanvas(W, H), ctx = cv.getContext('2d');
+  ctx.drawImage(EARTH_PHOTO.day, 0, 0, W, H);
+  const col = ctx.getImageData(0, 0, W, H).data, water = photoGrey(EARTH_PHOTO.water, W, H);
+  const rows = [];
+  for (let y = 0; y < H; y++) { const r = []; for (let x = 0; x < W; x++) if (water[y * W + x] < 0.5) r.push(x); rows.push(r); }
+  return (EARTH_LAND = { W, H, col, rows });
+}
+function earthLandColour(ctx, W, H, hgt, sea, seed) {
+  const E = earthLandRows(), img = ctx.getImageData(0, 0, W, H), d = img.data;
+  const patch = fbm(seed + 444, 6, 3, 2), jit = fbm(seed + 555, 40, 20, 2);
+  for (let y = 0; y < H; y++) {
+    // the same latitude on the Earth (or the nearest one with land on it)
+    let ey = Math.min(E.H - 1, Math.floor((y + 0.5) / H * E.H));
+    for (let k = 0; ey >= 0 && ey < E.H && !E.rows[ey].length && k < E.H; k++) ey += ey < E.H / 2 ? 1 : -1;
+    const row = E.rows[clamp(ey, 0, E.H - 1)];
+    if (!row || !row.length) continue;
+    for (let x = 0; x < W; x++) {
+      const k = y * W + x;
+      if (!(hgt[k] > sea)) continue;
+      const i = k * 4;
+      if (d[i] > 225 && d[i + 1] > 225 && d[i + 2] > 225) continue;       // its own ice caps and snow stay
+      const u = x / W, v = y / H;
+      // a coherent patch of the Earth's land, with a little texture inside it
+      const pick = Math.floor((patch(u, v) * 3.7 + u * 0.9 + (seed % 97) / 97) * row.length + jit(u, v) * 40) % row.length;
+      const ex = row[(pick + row.length) % row.length], j = (ey * E.W + ex) * 4;
+      // the height still shades it: high ground a little paler and greyer
+      const hi = clamp((hgt[k] - sea) / 0.4, 0, 1) * 0.25;
+      d[i] = lerp(E.col[j], 150, hi); d[i + 1] = lerp(E.col[j + 1], 145, hi); d[i + 2] = lerp(E.col[j + 2], 135, hi);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
 /** Paint a world from its photograph; its heights follow the picture's light and dark. */
 /* A map that covers only part of a world's latitudes, by type: Jupiter's
    band map spans about 44 degrees either side of the equator (its Great Red
@@ -2539,13 +2661,20 @@ function cloudClimate(latDeg) {
 }
 
 /** The Earth's real cloud cover, as white cloud with its thickness for transparency. */
-function earthCloudCanvas() {
+function earthCloudCanvas(variant, amount) {
   const W = 1536, H = 768, cv = newCanvas(W, H), ctx = cv.getContext('2d');
   const a = photoGrey(EARTH_PHOTO.clouds, W, H);
   const img = ctx.createImageData(W, H), d = img.data;
-  for (let i = 0; i < W * H; i++) {
-    d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255;
-    d[i * 4 + 3] = Math.round(255 * clamp(a[i] * 1.1, 0, 1));
+  const v = variant || 0, shift = v ? Math.round(W * 0.31 * v) % W : 0, flip = v === 2;
+  // a world with more or less weather than the Earth's gets thicker or thinner cloud
+  const k = 1.1 * (v && amount != null ? clamp(amount / 0.95, 0.3, 1.6) : 1);
+  for (let y = 0; y < H; y++) {
+    const sy = flip ? H - 1 - y : y;
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255;
+      d[i * 4 + 3] = Math.round(255 * clamp(a[sy * W + (x + shift) % W] * k, 0, 1));
+    }
   }
   ctx.putImageData(img, 0, 0);
   return cv;
@@ -8966,7 +9095,7 @@ function surfaceTexture(type, seed, later) {
     // photosphere stars get twice the resolution of everything else.
     const small = def.group === 'MOONS & DEBRIS' || def.lumpy;
     const fine = def.surf === 'star';
-    const photo = PLANET_PHOTO[type];
+    const photo = photoFor(type);
     const W = photo ? Math.max(def.texW || 0, photo.width >= 1024 ? 1024 : 512) : def.texW || (small ? 256 : fine ? 1024 : 512), H = W / 2;
     const cv = newCanvas(W, H);
     const rng = mulberry32(hashStr(key));
@@ -8975,8 +9104,11 @@ function surfaceTexture(type, seed, later) {
     const layer = GASSY_SURF.has(def.surf) && !photo ? newCanvas(W, H) : null;
     if (layer) opts.stormCtx = layer.getContext('2d');
     craterLog = [];
-    const hgt = photo ? paintPlanetPhoto(cv.getContext('2d'), W, H, photo, type)
+    let hgt = photo ? (PLANET_PHOTO[type] ? paintPlanetPhoto(cv.getContext('2d'), W, H, photo, type) : paintLikePhoto(cv.getContext('2d'), W, H, type, variant))
       : onSphere(() => SURFACE[def.surf](cv.getContext('2d'), W, H, rng, opts));
+    // an Earth-like world's land in real Earth ground (see earthLandColour)
+    if (!photo && hgt && def.surf === 'terran' && EARTH_PHOTO.ready)
+      earthLandColour(cv.getContext('2d'), W, H, hgt, (def.opts && def.opts.sea != null) ? def.opts.sea : 0.5, hashStr(key));
     // the painted craters are real hollows in the ground, not just shading
     if (hgt) digCraters(hgt, W, H, craterLog);
     craterLog = null;
@@ -10055,7 +10187,7 @@ function buildWorld(b, def, grp) {
   const surf = new THREE.Mesh(geo, mat);
   grp.add(surf);
   b.parts.surf = surf;
-  if (GASSY_SURF.has(def.surf) && !photo && !def.star && !PLANET_PHOTO[b.type]) stormLayer(b, grp);
+  if (GASSY_SURF.has(def.surf) && !photo && !def.star && !photoFor(b.type)) stormLayer(b, grp);
 
   if (photo) {
     /* A translucent shell standing off the photosphere. Being additive it
@@ -10083,7 +10215,9 @@ function buildWorld(b, def, grp) {
     const cloudKey = 'cloud:' + b.type + ':' + (b.seed % 3);
     // (a clear stand-in until it is painted: see paintJobs)
     const ct = laterTexture(cloudKey, (t) => {
-      t.image = b.type === 'sol_earth' && EARTH_PHOTO.clouds ? earthCloudCanvas()
+      // real weather: the Earth's own cloud map, and for any other world with
+      // seas and weather the same real clouds, turned and flipped to be its own
+      t.image = swirled && EARTH_PHOTO.clouds ? earthCloudCanvas(b.type === 'sol_earth' ? 0 : 1 + (b.seed % 3), def.clouds)
         : def.cloudStyle === 'venus'
         ? onSphere(() => venusCloudTexture(hashStr(b.type + b.seed % 3), 1024, 512))
         : def.cloudStyle === 'titan' ? onSphere(() => titanHazeTexture(hashStr(b.type + b.seed % 3), 1024, 512))
@@ -21518,7 +21652,8 @@ function openHelp() {
     '<p class="an-note">The Solar System\u2019s worlds are drawn from real maps made from spacecraft pictures: ' +
     'the Earth from NASA\u2019s Blue Marble and Black Marble; the Moon, Venus, Mars, Pluto and the moons from NASA, JPL and USGS maps (public domain). ' +
     'Mercury by Shady Tex and Solar System Scope, Jupiter and Uranus by Nestaeric, Saturn and Neptune by Solar System Scope ' +
-    '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), via the Wakusei Planets package.</p>' +
+    '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), via the Wakusei Planets package. ' +
+    'The invented worlds are made from these same maps, recoloured, turned and flipped.</p>' +
     '<h3>BUILDING</h3>' +
     '<ul>' +
     '<li>Pick anything from <b>Add Body</b> on the right, then <b>click empty space</b> to drop it there.</li>' +
