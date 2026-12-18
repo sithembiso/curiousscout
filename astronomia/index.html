@@ -4940,6 +4940,9 @@ function meltAll(a) {
   a.magmaOcean = true;
   if ((a.water || 0) > 0) { a.waterWas = Math.max(a.waterWas || 0, a.water); setWater(a, 0); }
   const lived = (a.terra || 0) > 0.01 && isLivingSurf(TYPES[a.type]);
+  // (how alive it was is remembered, so life can come back once it cools: see lifeReturns)
+  a.lifePeak = Math.max(a.lifePeak || 0, a.terra || 0);
+  if ((a.terra || 0) > 0.01 || lifeLikelihood(a) > 0.05) a.extinct = true;
   a.terra = 0; a.terraOn = false; a.lifeHit = 0;
   if (first && !a.rubble) setTimeout(() => { if (a.alive) toast(a.name + ' has melted into a magma ocean' +
     (lived ? ': its seas have boiled away and nothing is left alive' : '')); }, 3200);
@@ -5582,6 +5585,9 @@ const TERRA_MAX_T = 348;        // K — hotter and it all boils away
 /* Worlds that are already alive when you find them. */
 const LIVING_SURF = new Set(['earth', 'terran', 'ocean', 'hycean', 'eyeball']);
 const isLivingSurf = (def) => LIVING_SURF.has(def.surf);
+/* Whether a world's life is drawn as a layer over it: every world not born
+   living, and a living one whose old lands were melted into a new crust. */
+const needsTerraSkin = (b) => !isLivingSurf(TYPES[b.type]) || !!b.resurfaced;
 
 /** Can this world be made to live? Returns why not, in plain words, if not. */
 function terraCheck(b) {
@@ -5630,7 +5636,7 @@ function updateTerraform(simDt) {
     if (b.terra > before) terraWater(b);
 
     // A dead world needs its living layer built the first time it greens up.
-    if (before <= 0 && b.terra > 0 && b.parts && !b.parts.terraSkin && !isLivingSurf(TYPES[b.type])) {
+    if (before <= 0 && b.terra > 0 && b.parts && !b.parts.terraSkin && needsTerraSkin(b)) {
       refreshVisual(b);
     }
     if (before < 1 && b.terra >= 1) {
@@ -5641,6 +5647,51 @@ function updateTerraform(simDt) {
       toast(b.name + ' could not hold on to it, and died back');
       if (sim.selected === b && !inspectorLock) renderInspector();
     }
+  }
+}
+
+/**
+ * Life comes back. An extinction — a giant impact, a world melted into a
+ * magma ocean — is not the end of a world that had life on it. Once it is fit
+ * for life again (the right heat, the right weight, its surface cooled and
+ * crusted over: the same test terraforming uses) life spreads back over it,
+ * as it did on the Earth after each of its great extinctions, and back to as
+ * much of the world as it covered before. It returns over the same span as
+ * terraforming (Settings), so it can be watched. While the world is unfit,
+ * nothing comes back but the slow natural healing of an impact's damage.
+ */
+function lifeReturns(b, simDt) {
+  if (!(simDt > 0) || b.kind !== 'body') return;
+  const def = TYPES[b.type];
+  if (def.star || def.craft || GASSY_SURF.has(def.surf)) return;
+  if ((b.terra || 0) > (b.lifePeak || 0)) b.lifePeak = b.terra;
+  const home = isLivingSurf(def) ? 1 : (b.lifePeak || 0);
+  const hurt = b.lifeHit != null && b.lifeHit < 1;
+  const bare = home > 0 && !b.terraOn && (b.terra || 0) < home;
+  if (!hurt && !bare) return;
+  const fit = !b.magmaOcean && !b.sink && (b.impactHeat || 0) < 0.05 && terraCheck(b).ok;
+  if (!fit) {
+    if (hurt) b.lifeHit = Math.min(1, b.lifeHit + simDt / LIFE_RECOVER);
+    return;
+  }
+  const span = Math.max(settings.terraYears, 0.01) * 365.25;
+  if (hurt) b.lifeHit = Math.min(1, b.lifeHit + simDt / span);
+  if (bare) {
+    const before = b.terra || 0;
+    b.terra = Math.min(home, before + simDt / span);
+    terraWater(b);
+    // a world with no living layer of its own (or a brand-new crust) needs one built
+    if (before <= 0 && b.terra > 0 && b.parts && !b.parts.terraSkin && needsTerraSkin(b)) refreshVisual(b);
+  }
+  if (b.extinct) {
+    b.extinct = false;
+    b.returning = true;
+    toast('Life is coming back to ' + b.name);
+  }
+  if (b.returning && !(b.lifeHit < 1) && !(home > 0 && b.terra < home)) {
+    b.returning = false;
+    toast(b.name + ' is alive again');
+    if (sim.selected === b && !inspectorLock) renderInspector();
   }
 }
 
@@ -10279,7 +10330,7 @@ function buildWorld(b, def, grp) {
   if (b.scars && b.scars.length) buildScars(b);
   // The living layer, built only once a dead world has actually started to
   // green up — an ocean-and-forest shell fading in over whatever was there.
-  if (b.terra > 0 && !isLivingSurf(def) && !def.star && !GASSY_SURF.has(def.surf)) {
+  if (b.terra > 0 && needsTerraSkin(b) && !def.star && !GASSY_SURF.has(def.surf)) {
     buildTerraLayer(b, grp);
   }
 
@@ -16794,8 +16845,8 @@ function updateVisuals(realDt, simDt) {
       b.impactHeat = Math.max(0, h - simDt / (30 + 365.25 * 3000 * h * h * h));
     }
     if (b.magmaOcean) magmaOcean(b);
-    // life slowly returns after an impact
-    if (b.lifeHit != null && b.lifeHit < 1) b.lifeHit = Math.min(1, b.lifeHit + simDt / LIFE_RECOVER);
+    // life comes back after an extinction, once the world is fit for it again
+    lifeReturns(b, simDt);
     // Air blown off by an impact is slowly breathed back out by volcanoes.
     if (b.air != null && b.air < 1) b.air = Math.min(1, b.air + simDt / (365.25 * 4));
     if (p.surf && b.baseColor && p.surf.material.isMeshStandardMaterial) {
@@ -18011,7 +18062,7 @@ function lifeLikelihood(b) {
    runs smoothly on the logarithm of the size; below 1 km it fades to nothing.
    It is a share of what is left, so two small hits are not simply added up. */
 const LIFE_STRIKE = [[1, 0.10], [5, 0.25], [20, 0.50], [50, 1.0]];
-const LIFE_RECOVER = 10e6 * 365.25;    // days: life takes about ten million years to come back
+const LIFE_RECOVER = 10e6 * 365.25;    // days: healing on its own, while the world is unfit for life (see lifeReturns)
 function strikeShare(km) {
   if (!(km > 0)) return 0;
   if (km <= 1) return 0.10 * km;
@@ -18030,7 +18081,7 @@ function lifeStrike(a, b) {
   if (f <= 0) return;
   const before = lifeLikelihood(a);
   a.lifeHit = (a.lifeHit != null ? a.lifeHit : 1) * (1 - f);
-  if (f >= 0.5 && before >= 0.2) unlockLog('extinction');
+  if (f >= 0.5 && before >= 0.2) { unlockLog('extinction'); a.extinct = true; }
   if (before >= 0.01) {
     const size = km >= 10 ? Math.round(km).toLocaleString() : km >= 1 ? km.toFixed(1) : Math.round(km * 1000) + ' m';
     const msg = b.name + ' (' + size + (km >= 1 ? ' km' : '') + ') struck ' + a.name + ' \u2014 Life-Likelihood ' +
@@ -18091,7 +18142,7 @@ function bindTerra(b) {
   if (btn) {
     btn.addEventListener('click', () => {
       b.terraOn = !b.terraOn;
-      if (b.terraOn && b.terra > 0 && b.parts && !b.parts.terraSkin && !isLivingSurf(TYPES[b.type])) refreshVisual(b);
+      if (b.terraOn && b.terra > 0 && b.parts && !b.parts.terraSkin && needsTerraSkin(b)) refreshVisual(b);
       toast(b.terraOn ? 'Terraforming ' + b.name + '…' : 'Left ' + b.name + ' to its own devices');
       renderInspector();
     });
@@ -18116,7 +18167,7 @@ function bindTerra(b) {
     now.addEventListener('click', () => {
       if (!terraCheck(b).ok) return;
       b.terra = 1;
-      if (b.parts && !b.parts.terraSkin && !isLivingSurf(TYPES[b.type])) refreshVisual(b);
+      if (b.parts && !b.parts.terraSkin && needsTerraSkin(b)) refreshVisual(b);
       terraWater(b);
       toast(b.name + ' is alive — oceans, air and all');
       renderInspector();
@@ -21558,7 +21609,7 @@ function saveUniverse() {
               ax: b.galAxis ? b.galAxis.toArray() : null }
           : null,
         st: b.stripped, m0: b.m0, sc: b.scars, sn: b.scarCount, sy: b.shy === true ? 1 : (b.shy || 0), lk: b.look || 1, ai: b.air,
-        tf: b.terra, tfo: b.terraOn, wa: b.water,
+        tf: b.terra, tfo: b.terraOn, wa: b.water, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, rs: b.resurfaced ? 1 : 0,
         cl: b.kind === 'gas' ? { age: b.clumpAge, life: b.clumpLife, t: b.temp } : null,
         // A protoplanetary disc is saved with its star, not on its own.
         dc: b.disc && b.disc.alive
@@ -21599,6 +21650,11 @@ function loadUniverse() {
       noDisc: true
     });
     if (s.sc && s.sc.length) { b.scars = s.sc; b.scarCount = s.sn || s.sc.length; buildScars(b); }
+    // how much life it had and has lost, so an extinction still recovers after loading
+    if (s.lp) b.lifePeak = s.lp;
+    if (s.lh != null) b.lifeHit = s.lh;
+    if (s.ex) b.extinct = true;
+    if (s.rs) { b.resurfaced = true; if (b.terra > 0 && b.parts && !b.parts.terraSkin) refreshVisual(b); }
     if (s.cl) { b.clumpAge = s.cl.age || 0; b.clumpLife = s.cl.life || 420; if (s.cl.t) b.temp = s.cl.t; }
     if (s.tp != null) { b.temp = s.tp; updateLuminosity(b); }
     if (s.ts) { b.tempSet = true; applyStarBand(b); }
