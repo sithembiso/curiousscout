@@ -673,7 +673,6 @@
     <span>BODIES <b id="an-hud-bodies">0</b></span>
     <span><b id="an-hud-fps">60</b> FPS</span>
     <span id="an-hud-sn" style="display:none;color:#ffd166"></span>
-    <span id="an-hud-slow" style="display:none;color:#8be0ff">&#128034; SLOW-MO</span>
     <span class="an-scalebar" id="an-scalebar"><b id="an-scale-lbl">1 Gm</b><i></i></span>
   </div>
 
@@ -3786,9 +3785,6 @@ const settings = {
   discYears: 4,          // years between planets condensing out of a protoplanetary disc
   galMinPx: 1000,        // a galaxy is never drawn narrower than this on screen…
   galMaxPx: 3000,        // …nor wider than this
-  slowmo: true,          // drop into slow motion whenever two real bodies collide
-  slowmoFactor: 10,      // …this many times slower
-  slowmoSecs: 4,         // …for this many seconds of wall clock
   swipeClear: false,     // Tools menu (Ctrl+R): a swipe across the screen sweeps away every particle
   decay: true,           // orbits lose energy to gravitational waves and shrink
   decayBoost: 1e9        // …this many times faster than in reality
@@ -4407,37 +4403,17 @@ function step(dt) {
   updateSpin(dt);
 }
 
-/* ======================================================== slow-motion impacts */
-/*
- * A collision is over in a frame or two at any sensible time rate, which is
- * exactly when you most want to see it. So a real impact — two actual worlds or
- * stars, not rubble settling or a knot of gas — drops the whole simulation into
- * slow motion for a few seconds of wall clock, then eases back to full speed
- * over the last second. A fresh impact during slow motion starts it over.
- * Everything that runs on simulated time slows with it: the bodies, the debris,
- * the vapour, the light curve. Only the wall-clock effects (flashes, a body
- * sinking into another) keep their own pace.
- */
-let slowmoLeft = 0;
-
-function triggerSlowmo(a, b) {
-  if (!settings.slowmo) return;
-  if (a.rubble || b.rubble || a.kind === 'gas' || b.kind === 'gas') return;
-  slowmoLeft = settings.slowmoSecs;
-}
-
-/** How fast simulated time runs right now, as a fraction of the chosen rate. */
-function slowmoScale() {
-  if (slowmoLeft <= 0) return 1;
-  const slow = 1 / Math.max(settings.slowmoFactor, 1);
-  return lerp(slow, 1, smoothstep(clamp(1 - slowmoLeft, 0, 1)));   // eases out over the final second
-}
+/* Collisions play at the chosen time rate, like everything else: at one
+   second per second, an impact takes one second. There is no slow motion. */
 
 /** Advance the simulation by one rendered frame's worth of time. */
 function advance(frameSeconds) {
   refreshSources();
   if (!sim.running || sim.rate === 0) return;
-  const frame = Math.min(frameSeconds, 0.05) * slowmoScale();
+  /* Game time keeps pace with the real clock, even through the slow frames of
+     a big impact's debris: only a frame longer than a tenth of a second (a tab
+     that was hidden, a stall) is cut short, rather than every frame under 20 FPS. */
+  const frame = Math.min(frameSeconds, 0.1);
   const target = Math.min(sim.rate, PHYS_MAX) * frame;
   // whatever the orbits cannot follow is added to the clock and aging only
   const beyond = Math.max(sim.rate - PHYS_MAX, 0) * frame;
@@ -4530,7 +4506,6 @@ function impact(a, b) {
   if ((b.sink && b.sink.host === a) || (a.sink && a.sink.host === b)) return false;
   // Still climbing out of the crater they were thrown from: leave them be.
   if (emerging(a, b)) return false;
-  triggerSlowmo(a, b);
   lifeStrike(a, b);
   if (a.kind === 'body' && b.kind === 'body' && !a.rubble && !b.rubble) unlockLog('impact');
 
@@ -16557,9 +16532,8 @@ function updateEntry(fxDt) {
 function updateVisuals(realDt, simDt) {
   /* The impact effects — a world sinking into another, flashes, the swirl of a
      birth — run on the wall clock, so they stay watchable at any time rate. But
-     they must keep pace with what is being played: slowed in slow motion along
-     with everything else, and frozen while time is paused. */
-  const fxDt = sim.running ? realDt * slowmoScale() : 0;
+     they must keep pace with what is being played, and freeze while time is paused. */
+  const fxDt = sim.running ? realDt : 0;
   GAS_T.value += fxDt;              // gas giants' clouds swirl while the game runs
   updateEntry(fxDt);                // meteors burning up in the air
   // Worlds part-way inside one another. First, because finishing one removes a body.
@@ -19141,11 +19115,6 @@ function openSettings() {
     tgl('st-grid', 'Placement grid', 'Show a measuring grid on the drop plane whenever something is armed.') +
     tgl('st-snap', 'Snap to the grid', 'Drop points land exactly on grid intersections, for laying things out neatly.') +
 
-    '<div class="an-sec">SLOW-MOTION COLLISIONS</div>' +
-    tgl('st-slowmo', 'Slow down collisions', 'When two worlds or stars hit, time drops to a crawl for a few seconds so you can watch the impact, then eases back.') +
-    sld('st-slowf', 'How much slower', 2, 50, 1, settings.slowmoFactor) +
-    sld('st-slows', 'For how long', 1, 15, 0.5, settings.slowmoSecs) +
-
     '<div class="an-sec">ORBITAL DECAY</div>' +
     '<p class="an-note">Orbiting masses radiate <b>gravitational waves</b>, lose energy and spiral together. At its real speed this only matters for very tight, heavy pairs — two neutron stars, two black holes — and even they take hundreds of thousands of years. Speed it up to watch any pair spiral in and collide.</p>' +
     tgl('st-decay', 'Orbital decay', 'Off, and orbits never shrink on their own.') +
@@ -19273,9 +19242,6 @@ function openSettings() {
   bindTgl('st-smooth', 'smooth', () => { PERF.scale = 1; PERF.tried = 0; PERF.hold = 0; PERF.ceil = 1; PERF.ceilHold = 0; resize(); });
   bindTgl('st-grid', 'grid');
   bindTgl('st-snap', 'gridSnap');
-  bindTgl('st-slowmo', 'slowmo', () => { if (!settings.slowmo) slowmoLeft = 0; });
-  bindSld('st-slowf', (v) => Math.round(v) + '× slower', (v) => { settings.slowmoFactor = v; });
-  bindSld('st-slows', (v) => v + ' seconds', (v) => { settings.slowmoSecs = v; });
 
   bindSld('st-striprate', (v) => v.toFixed(1) + '×', (v) => { settings.stripRate = v; });
   bindSld('st-stretch', (v) => v < 0.03 ? 'real' : '×' + fmtBoost(Math.pow(10, v)), (v) => { settings.stretchBoost = Math.pow(10, v); });
@@ -21808,7 +21774,6 @@ function openHelp() {
     '<ul>' +
     '<li>Every body pulls on every other one with real Newtonian gravity, stepped with a leapfrog integrator that keeps orbits stable for thousands of years.</li>' +
     '<li>Masses, radii and distances are in real units — Earth masses, Earth radii and millions of kilometres. Drop Earth 149.6 million km from a Sun-like star and its year comes out at 365 days.</li>' +
-    '<li><b>Every real impact plays in slow motion</b> — time drops to a tenth for four seconds and then eases back, so you can see what happened. Change how slow and how long, or switch it off, in <b>Settings ▸ Slow-motion collisions</b>.</li>' +
     '<li><b>Slow collisions merge</b> and conserve momentum. <b>Fast ones shatter</b> both bodies into rubble — the test is impact speed against the pair\'s escape velocity.</li>' +
     '<li>Most of what a collision throws out is <b>not gravel — it is gas</b>. Two worlds hitting each other put in far more energy than it takes to melt rock, let alone boil it, so the plume of vapour that comes off outweighs the solid fragments by more than two to one. It is drawn in the same colours as a protoplanetary disc because it is the same stuff at the same temperatures: white-hot where it is fastest, then orange, then cold blue as it spreads and cools. That vapour is exactly where discs, rings and moons come from — ours came off the impact that made the Moon.</li>' +
     '<li>A collision also throws off <b>knots</b> — lumps big enough to click on and weigh. Most are still vapour, and about a third of them come off <b>solid</b>, because they never got hot enough to boil. Select a gas knot and the panel tells you which way it is going to go: below about four Moons of mass it spreads out and is gone, and above it gravity wins and it <b>pulls itself together into a world</b>. Drag its mass across that line and watch the answer change. This is not a made-up rule — it is how our own Moon was made, out of the wreckage of something the size of Mars hitting the young Earth.</li>' +
@@ -21905,8 +21870,6 @@ function updateHud(realDt) {
   $('an-clock').innerHTML = yr < 1e9
     ? 'Y ' + yr.toLocaleString() + '<br>D ' + dy
     : 'Y ' + yr.toExponential(2).replace('e+', 'e') + '<br>&nbsp;';
-  const slowEl = $('an-hud-slow'), slowOn = slowmoLeft > 0 && sim.running;
-  if ((slowEl.style.display !== 'none') !== slowOn) slowEl.style.display = slowOn ? '' : 'none';
   $('an-scale-lbl').textContent = view.over > 0
     ? fmtFar(Math.log10(54 * worldPerPixel(view.dist)) + view.over)
     : fmtDist(54 * worldPerPixel(view.see || view.dist));
@@ -22204,11 +22167,6 @@ function loop(now) {
   const realDt = Math.min((now - lastFrame) / 1000, 0.1) || 0;
   lastFrame = now;
 
-  if (slowmoLeft > 0 && sim.running) {
-    slowmoLeft = Math.max(0, slowmoLeft - realDt);
-    // Stay slow until any world that is still sinking into another is fully under
-    if (slowmoLeft < 1.2 && sim.bodies.some(b => b.sink)) slowmoLeft = 1.2;
-  }
   const t0 = sim.time;
   if (homers.length) probeClock();
   advance(realDt);
