@@ -1513,18 +1513,34 @@ function earthLandRows() {
   const W = 1024, H = 512, cv = newCanvas(W, H), ctx = cv.getContext('2d');
   ctx.drawImage(EARTH_PHOTO.day, 0, 0, W, H);
   const col = ctx.getImageData(0, 0, W, H).data, water = photoGrey(EARTH_PHOTO.water, W, H);
-  const rows = [];
-  for (let y = 0; y < H; y++) { const r = []; for (let x = 0; x < W; x++) if (water[y * W + x] < 0.5) r.push(x); rows.push(r); }
-  return (EARTH_LAND = { W, H, col, rows });
+  const rows = [], land = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const r = [];
+    for (let x = 0; x < W; x++) if (water[y * W + x] < 0.5) { r.push(x); land[y * W + x] = 1; }
+    rows.push(r);
+  }
+  return (EARTH_LAND = { W, H, col, rows, land });
 }
 function earthLandColour(ctx, W, H, hgt, sea, seed) {
   const E = earthLandRows(), img = ctx.getImageData(0, 0, W, H), d = img.data;
-  const patch = fbm(seed + 444, 6, 3, 2), jit = fbm(seed + 555, 40, 20, 2);
+  /* The world is split into big irregular regions, and each region is a piece
+     of the Earth's picture laid down whole: slid round in longitude, never
+     stretched or squeezed, so the ground keeps the Earth's own texture (its
+     river valleys, mountain shading, the speckle of forest and field) instead
+     of being smeared into swirls. Where that piece of the Earth is sea, the
+     next of the region's slides is tried, and so on; the latitude stays put,
+     so the tropics are still green and the deserts still sit on the dry belts. */
+  const zone = fbm(seed + 444, 4, 2, 4), NZ = 9;
+  const r = mulberry32(seed + 919), slide = [];
+  for (let i = 0; i < 23; i++) slide.push(r());
+  const sx = E.W / W;
   for (let y = 0; y < H; y++) {
     // the same latitude on the Earth (or the nearest one with land on it)
-    let ey = Math.min(E.H - 1, Math.floor((y + 0.5) / H * E.H));
+    const ey0 = Math.min(E.H - 1, Math.floor((y + 0.5) / H * E.H));
+    let ey = ey0;
     for (let k = 0; ey >= 0 && ey < E.H && !E.rows[ey].length && k < E.H; k++) ey += ey < E.H / 2 ? 1 : -1;
-    const row = E.rows[clamp(ey, 0, E.H - 1)];
+    ey = clamp(ey, 0, E.H - 1);
+    const row = E.rows[ey];
     if (!row || !row.length) continue;
     for (let x = 0; x < W; x++) {
       const k = y * W + x;
@@ -1532,9 +1548,17 @@ function earthLandColour(ctx, W, H, hgt, sea, seed) {
       const i = k * 4;
       if (d[i] > 225 && d[i + 1] > 225 && d[i + 2] > 225) continue;       // its own ice caps and snow stay
       const u = x / W, v = y / H;
-      // a coherent patch of the Earth's land, with a little texture inside it
-      const pick = Math.floor((patch(u, v) * 3.7 + u * 0.9 + (seed % 97) / 97) * row.length + jit(u, v) * 40) % row.length;
-      const ex = row[(pick + row.length) % row.length], j = (ey * E.W + ex) * 4;
+      const z = Math.floor(clamp((zone(u, v) - 0.25) / 0.5, 0, 0.999) * NZ);
+      let j = -1;
+      // a few rows nearer the equator if this latitude of the Earth is nearly all sea
+      for (let dy = 0; dy <= 24 && j < 0; dy += 6) {
+        const yy = clamp(ey + (ey < E.H / 2 ? dy : -dy), 0, E.H - 1);
+        for (let n = 0; n < 12; n++) {
+          const ex = Math.floor(x * sx + slide[(z * 5 + n * 7) % 23] * E.W) % E.W;
+          if (E.land[yy * E.W + ex]) { j = (yy * E.W + ex) * 4; break; }
+        }
+      }
+      if (j < 0) j = (ey * E.W + row[Math.floor((u + slide[z]) * row.length) % row.length]) * 4;
       // the height still shades it: high ground a little paler and greyer
       const hi = clamp((hgt[k] - sea) / 0.4, 0, 1) * 0.25;
       d[i] = lerp(E.col[j], 150, hi); d[i + 1] = lerp(E.col[j + 1], 145, hi); d[i + 2] = lerp(E.col[j + 2], 135, hi);
@@ -2019,10 +2043,28 @@ const SURFACE = {
   /* Continents, oceans, ice caps — a living world. */
   terran(ctx, W, H, rng, o) {
     const seed = (rng() * 1e6) | 0;
-    const elev = fbm(seed, 4, 2, 6);
+    const elev0 = fbm(seed, 4, 2, 6);
     const mount = ridged(fbm(seed + 91, 8, 4, 4));
     const arid = fbm(seed + 3301, 3, 2, 3);
     const sea = o.sea != null ? o.sea : 0.5;
+    /* Ragged coasts. The continents' broad shapes come from the soft noise
+       above, which on its own draws shores as smooth as spilt paint. Real
+       coasts are rough at every size — bays, capes, peninsulas, offshore
+       islands, inlets — so a second, finer noise (in 3-D, so it is the same
+       roughness at the poles as at the equator) is added on top of all the
+       ground a shore can reach as the water rises and falls. Not the deep
+       basins: the sea's level is measured from the lowest ground up, so that
+       is left exactly as it was. */
+    const coast3 = fbm3(seed + 4242, 5, 6, 0.62);
+    let eu = -1, ev = -1, ee = 0;
+    const elev = (u, v) => {
+      if (u === eu && v === ev) return ee;            // asked twice per pixel (colour and height)
+      eu = u; ev = v;
+      const e = elev0(u, v);
+      const ph = u * TAU, th = clamp(v, 0, 1) * Math.PI, st = Math.sin(th);
+      const n = coast3(-Math.cos(ph) * st, Math.cos(th), Math.sin(ph) * st) - 0.5;
+      return (ee = e + n * 0.16 * smoothstep(clamp((e - 0.3) / 0.15, 0, 1)));
+    };
     /* The SEA FLOOR, not the sea. The water on this world is a real ocean at a
        real level (see seaRadius) filling whatever ground is below it, so what
        gets painted down here is the bottom you see THROUGH it: dark abyssal
@@ -9658,7 +9700,7 @@ function updateMountains(b, tiny) {
  * deliberately NOT assigned to b.ownGeo, which would dispose it out from under
  * all the others.
  */
-let SPHERE_FINE = null;
+let SPHERE_FINE = null, SPHERE_COAST = null;
 
 function reliefGeometry(type, seed) {
   const amount = reliefOf(type);
@@ -9670,7 +9712,9 @@ function reliefGeometry(type, seed) {
   const field = heightCache.get(tk);
   if (!field) return SPHERE;                        // this surface has no ground
   // a finely mapped world (Earth) gets a mesh dense enough to carry its coasts
-  const base = TYPES[type].texW >= 2048 ? (SPHERE_FINE || (SPHERE_FINE = new THREE.SphereGeometry(1, 512, 256))) : SPHERE_MID;
+  // and a world with seas one fine enough that its coasts are not cut in long straight lines
+  const base = TYPES[type].texW >= 2048 ? (SPHERE_FINE || (SPHERE_FINE = new THREE.SphereGeometry(1, 512, 256)))
+    : TYPES[type].surf === 'terran' ? (SPHERE_COAST || (SPHERE_COAST = new THREE.SphereGeometry(1, 384, 192))) : SPHERE_MID;
   const g = displaceSphere(field, amount, base);
   geoCache.set(key, g);
   return g;
