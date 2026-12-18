@@ -321,6 +321,12 @@
 
   .an-row { display: flex; gap: 6px; margin-top: 10px; }
   .an-row button { flex: 1; padding: 8px 6px; font-size: 10px; }
+  .an-vin {
+    flex: 1.4; min-width: 0; padding: 6px 8px; text-align: right;
+    font-family: "Orbitron", sans-serif; font-size: 12px; font-weight: 700; color: #fff;
+    background: rgba(150,130,255,0.12); border: 1px solid rgba(150,130,255,0.4); border-radius: 7px; outline: none;
+  }
+  .an-vin:focus { border-color: var(--accent); background: rgba(150,130,255,0.2); }
   .an-danger { border-color: rgba(255,90,120,.5) !important; color: #ff9db0 !important; }
   .an-danger:hover { background: rgba(150,30,60,.55) !important; border-color: #ff5a78 !important; }
 
@@ -18730,6 +18736,131 @@ function bindDisc(b, d) {
  * it is heavy enough to survive — below the collapse mass it is going to spread
  * out and be gone, and above it there is a world coming.
  */
+/* ------------------------------------------------------- changing velocity */
+/*
+ * Set how fast a body is moving, and which way. Speeds are measured against
+ * whatever it is going round (the heavy body pulling on it hardest), because
+ * that is the speed that decides its orbit: 30 km/s is Earth's speed round the
+ * Sun, though the Sun is itself sweeping on round the galaxy. With nothing to
+ * go round, it is speed against the universe's own frame.
+ *
+ *   SET        that speed, in the direction it is already going
+ *   -10% +10%  slower or faster: an orbit sinks inward or swings wider
+ *   REVERSE    the same speed straight back the way it came
+ *   STOP       no speed at all against what it orbits: it falls straight in
+ *   CIRCULAR   exactly the speed and direction of a round orbit at this distance
+ *   ESCAPE     just enough to climb away for good (1.41 times circular)
+ */
+const _vr = new THREE.Vector3(), _vh = new THREE.Vector3(), _vd = new THREE.Vector3();
+const VZERO = new THREE.Vector3();
+
+/** What a body's speed is measured against: what it orbits, or nothing. */
+function velocityFrame(b) {
+  const prim = dominantAt(b.p, b);
+  return prim && prim.m > b.m * 3 && prim.alive !== false ? prim : null;
+}
+
+/** The way a round orbit goes at b's place: around the same way it is already
+    turning, or the way the planets go (anticlockwise from above) if it is not. */
+function orbitDirection(b, prim, out) {
+  _vr.copy(b.p).sub(prim.p);
+  _vh.copy(_vr).cross(_vd.copy(b.v).sub(prim.v));          // its spin about the host
+  if (_vh.lengthSq() < 1e-30 * _vr.lengthSq()) {
+    _vh.set(0, 1, 0);
+    if (Math.abs(_vr.clone().normalize().y) > 0.98) _vh.set(1, 0, 0);
+  }
+  return out.copy(_vh).cross(_vr).normalize();
+}
+
+function circularSpeed(b, prim) {
+  const d = Math.max(b.p.distanceTo(prim.p), 1e-12);
+  return Math.sqrt(G * settings.gravity * (prim.m + b.m) / d);
+}
+
+/** Give b velocity `rel` (Gm/day) against its frame. */
+function setRelVelocity(b, rel) {
+  const prim = velocityFrame(b);
+  b.v.copy(rel).add(prim ? prim.v : VZERO);
+  if (b.sink) b.sink = null;                 // no longer sinking into anything: it has been flung free
+  updateInspectorStats();
+}
+
+/** Set b's speed against its frame, keeping its direction (or, from a standstill,
+    starting it on the way round an orbit). */
+function setRelSpeed(b, kms) {
+  const prim = velocityFrame(b);
+  const rel = b.v.clone().sub(prim ? prim.v : VZERO);
+  if (rel.lengthSq() < 1e-24) {
+    if (prim) orbitDirection(b, prim, rel); else rel.set(1, 0, 0);
+  }
+  setRelVelocity(b, rel.setLength(Math.max(kms, 0) * KMS));
+}
+
+function velocityHTML(b) {
+  if (b.kind !== 'body' && b.kind !== 'bh') return '';
+  return '<div class="an-field"><label>Velocity <b id="is-vval"></b></label>' +
+    '<div class="an-row" style="margin-top:6px"><input class="an-vin" id="is-vin" type="number" min="0" step="any" inputmode="decimal" aria-label="Speed in km/s">' +
+    '<button id="is-vset" title="Set this speed (km/s), in the direction it is already going">SET km/s</button></div>' +
+    '<div class="an-row"><button id="is-vslow" title="10% slower">\u221210%</button><button id="is-vfast" title="10% faster">+10%</button>' +
+    '<button id="is-vrev" title="Send it straight back the way it came">REVERSE</button></div>' +
+    '<div class="an-row"><button id="is-vstop" title="No speed at all against what it orbits">STOP</button>' +
+    '<button id="is-vcirc" title="The speed and direction of a round orbit at this distance">CIRCULAR</button>' +
+    '<button id="is-vesc" title="Just fast enough to leave for good">ESCAPE</button></div></div>';
+}
+
+function updateVelocityReadout(b) {
+  const out = $('is-vval');
+  if (!out) return;
+  const prim = velocityFrame(b);
+  const rel = _vd.copy(b.v).sub(prim ? prim.v : VZERO).length();
+  out.textContent = fmtSpeed(rel) + (prim ? ' vs ' + prim.name : '');
+  const vin = $('is-vin');
+  if (vin && document.activeElement !== vin) vin.value = prec(rel / KMS, 4);
+  const circ = $('is-vcirc'), esc = $('is-vesc');
+  if (circ) circ.disabled = !prim;
+  if (esc) esc.disabled = !prim;
+}
+
+function bindVelocity(b) {
+  const vin = $('is-vin');
+  if (!vin) return;
+  const apply = () => {
+    const v = parseFloat(vin.value);
+    if (!isFinite(v) || v < 0) { toast('Speed must be a number of km/s, 0 or more'); return; }
+    // nothing goes faster than light
+    if (v >= 299792) { toast('Nothing can go as fast as light (299,792 km/s)'); return; }
+    setRelSpeed(b, v);
+    vin.blur();
+    toast(b.name + ' set to ' + fmtSpeed(v * KMS));
+  };
+  $('is-vset').addEventListener('click', apply);
+  vin.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
+  const scale = (k) => () => {
+    const prim = velocityFrame(b);
+    const rel = b.v.clone().sub(prim ? prim.v : VZERO);
+    if (rel.lengthSq() < 1e-24) { toast(b.name + ' is not moving'); return; }
+    setRelVelocity(b, rel.multiplyScalar(k));
+  };
+  $('is-vslow').addEventListener('click', scale(0.9));
+  $('is-vfast').addEventListener('click', scale(1.1));
+  $('is-vrev').addEventListener('click', () => { scale(-1)(); toast(b.name + ' reversed'); });
+  $('is-vstop').addEventListener('click', () => {
+    const prim = velocityFrame(b);
+    setRelVelocity(b, VZERO);
+    toast(prim ? b.name + ' stopped dead: it will fall into ' + prim.name : b.name + ' stopped');
+  });
+  const orbit = (k, msg) => () => {
+    const prim = velocityFrame(b);
+    if (!prim) return;
+    const dir = orbitDirection(b, prim, new THREE.Vector3());
+    setRelVelocity(b, dir.multiplyScalar(circularSpeed(b, prim) * k));
+    toast(b.name + msg + prim.name);
+  };
+  $('is-vcirc').addEventListener('click', orbit(1, ' put on a round orbit of '));
+  $('is-vesc').addEventListener('click', orbit(Math.SQRT2, ' given escape speed from '));
+  updateVelocityReadout(b);
+}
+
 function renderClumpInspector(b) {
   const host = $('an-insp-body');
   $('an-insp-h').textContent = 'SELECTED';
@@ -18845,6 +18976,7 @@ function renderInspector() {
       : '') +
     '<div class="an-field"><label>Mass <b id="is-mval"></b></label>' +
     '<input type="range" id="is-mslider" min="' + massMin.toFixed(3) + '" max="' + massMax.toFixed(3) + '" step="0.001" value="' + Math.log10(b.m).toFixed(3) + '"></div>' +
+    velocityHTML(b) +
     (isStar && snSet.on ? snPanelHTML(plan) : '') +
     (b.disc && b.disc.alive ? discHTML(b.disc) : '') +
     terraHTML(b) +
@@ -18883,6 +19015,8 @@ function renderInspector() {
   const nameIn = $('is-name');
   nameIn.addEventListener('change', () => { nameIn.value = renameBody(b, nameIn.value); });
   nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameIn.blur(); });
+
+  bindVelocity(b);
 
   const slider = $('is-mslider');
   slider.addEventListener('input', () => {
@@ -19000,6 +19134,7 @@ function updateInspectorStats() {
     : b.kind === 'bh' ? fmtRadius(b.r) + ' (horizon)' : fmtRadius(b.r);
   inspRefs.den.textContent = b.kind === 'bh' ? '—' : fmtDensity(b.m, b.r);
   inspRefs.spd.textContent = fmtSpeed(b.v.length());
+  updateVelocityReadout(b);
   inspRefs.tmp.textContent = b.kind === 'bh' ? '—' : Math.round(b.temp).toLocaleString() + ' K';
   if (inspRefs.air) inspRefs.air.textContent = Math.round((b.air != null ? b.air : 1) * 100) + '%' +
     (b.impactHeat > 0.05 ? ' — glowing hot' : '');
