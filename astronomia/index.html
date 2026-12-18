@@ -1422,8 +1422,31 @@ function loadPlanetPhotos() {
   })));
 }
 /** Paint a world from its photograph; its heights follow the picture's light and dark. */
-function paintPlanetPhoto(ctx, W, H, im) {
-  ctx.drawImage(im, 0, 0, W, H);
+/* A map that covers only part of a world's latitudes, by type: Jupiter's
+   band map spans about 44 degrees either side of the equator (its Great Red
+   Spot, at 22 degrees south on the real planet, sits halfway down the
+   southern half of the picture). Stretched pole to pole, every band came out
+   twice as tall as it is. */
+const PHOTO_SPAN = { sol_jupiter: 44 };
+function paintPlanetPhoto(ctx, W, H, im, type) {
+  const span = PHOTO_SPAN[type];
+  if (span) {
+    const y0 = Math.round((90 - span) / 180 * H), h = H - 2 * y0;
+    // the polar regions: the map's own outermost bands, squeezed towards the poles...
+    const edge = Math.round(im.height * 0.18);
+    ctx.drawImage(im, 0, 0, im.width, edge, 0, 0, W, y0);
+    ctx.drawImage(im, 0, im.height - edge, im.width, edge, 0, H - y0, W, y0);
+    // ...under the dark, blue-grey haze that hides Jupiter's poles
+    for (const [a, b] of [[0, y0], [H, H - y0]]) {
+      const g = ctx.createLinearGradient(0, a, 0, b);
+      g.addColorStop(0, 'rgba(70, 72, 84, 0.92)');
+      g.addColorStop(0.55, 'rgba(110, 100, 92, 0.55)');
+      g.addColorStop(1, 'rgba(150, 130, 110, 0)');
+      ctx.fillStyle = g; ctx.fillRect(0, Math.min(a, b), W, y0);
+    }
+    // the bands at their real latitudes
+    ctx.drawImage(im, 0, y0, W, h);
+  } else ctx.drawImage(im, 0, 0, W, H);
   const d = ctx.getImageData(0, 0, W, H).data, hgt = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) hgt[i] = 0.35 + 0.3 * (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
   return hgt;
@@ -8952,7 +8975,7 @@ function surfaceTexture(type, seed, later) {
     const layer = GASSY_SURF.has(def.surf) && !photo ? newCanvas(W, H) : null;
     if (layer) opts.stormCtx = layer.getContext('2d');
     craterLog = [];
-    const hgt = photo ? paintPlanetPhoto(cv.getContext('2d'), W, H, photo)
+    const hgt = photo ? paintPlanetPhoto(cv.getContext('2d'), W, H, photo, type)
       : onSphere(() => SURFACE[def.surf](cv.getContext('2d'), W, H, rng, opts));
     // the painted craters are real hollows in the ground, not just shading
     if (hgt) digCraters(hgt, W, H, craterLog);
@@ -9732,12 +9755,15 @@ function stormLayer(b, grp) {
 }
 function swirlGas(mat, b) {
   const seed = (b.seed % 1000) / 1000;
+  const calm = PLANET_PHOTO[b.type] ? 0.35 : 1;      // a photograph's eddies are real: only a gentle stir on top
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uGasT = GAS_T;
+    sh.uniforms.uGasCalm = { value: calm };
     sh.uniforms.uGasSeed = { value: seed };
     const warp = `
       uniform float uGasT;
       uniform float uGasSeed;
+      uniform float uGasCalm;
       // the swirl (eddies) at a point, the same whichever band's motion is applied
       vec2 gasEddy(vec2 uv, float fb) {
         float t = uGasT, v = uv.y, ph = uGasSeed * 6.2831;
@@ -9745,7 +9771,7 @@ function swirlGas(mat, b) {
         vec2 e = vec2(sin(sy + t * 0.9 + sin(sx + ph) * 1.6), cos(sx * 1.5 + t * 0.6 + sin(sy * 0.7) * 1.3));
         vec2 e2 = vec2(sin(sy * 2.3 - t * 1.4 + cos(sx * 2.1) * 1.2), cos(sx * 3.1 - t * 1.1 + sin(sy * 1.9 + ph)));
         float edge = smoothstep(0.75, 1.0, abs(fb * 2.0 - 1.0));   // strongest where bands meet
-        return (e * 0.0045 + e2 * 0.0018) * (0.35 + 0.65 * edge) * vec2(1.0, 0.6);
+        return (e * 0.0045 + e2 * 0.0018) * (0.35 + 0.65 * edge) * vec2(1.0, 0.6) * uGasCalm;
       }
       float gasSpeed(float id) {
         return (fract(sin(id * 12.9898 + uGasSeed * 78.233) * 43758.5453) - 0.5) * 0.016;
