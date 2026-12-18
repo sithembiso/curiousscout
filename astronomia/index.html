@@ -9791,6 +9791,16 @@ function lumpyGeometry(seed, amount, base) {
   return g;
 }
 
+/** Size a shell that wraps a world's ground — molten rock, a glow of heat,
+    clouds, air — so it follows the ground's shape: a ball for a round world,
+    and stretched the same way for an egg-shaped one (Haumea), or the ends of
+    the egg poke out through it. */
+function shellScale(obj, b, k) {
+  const e = b.kind === 'body' && TYPES[b.type].ellipsoid;
+  if (e) obj.scale.set(k * e[0], k * e[1], k * e[2]);
+  else obj.scale.setScalar(k);
+}
+
 /** A world's ground (relief and all) stretched into an ellipsoid of semi-axes [x, y, z] (y the pole). */
 function ellipsoidGeometry(b, axes) {
   const src = reliefGeometry(b.type, b.seed), g = src.clone();
@@ -14256,20 +14266,20 @@ function scaleVisual(b) {
   if (p.surf) p.surf.scale.setScalar(b.kind === 'bh' && p.disk ? r * HOLE_SHADOW : r);
   if (p.sea) p.sea.scale.setScalar(r * seaRadius(b));
   if (p.storm) p.storm.scale.setScalar(r * 1.003);       // just above the clouds
-  if (p.cloud) p.cloud.scale.setScalar(r * (1.018 + lift));
+  if (p.cloud) shellScale(p.cloud, b, r * (1.018 + lift));
   // (a deep, plainly visible shell of air: a thin one read as a faint outline, not as sky)
   if (p.atmo) {
     // (a thin bright shell, as air really is seen from orbit: a few per cent of the radius)
     const k = 1 + 0.06 * (atmoOf(b) ? atmoHeight(atmoOf(b)) : 1) + lift;
-    p.atmo.scale.setScalar(r * k);
+    shellScale(p.atmo, b, r * k);
     if (p.atmo.material.uniforms && p.atmo.material.uniforms.uInner) p.atmo.material.uniforms.uInner.value = 1 / k;
   }
   if (p.puff) p.puff.scale.setScalar(r);
   // The star's two shells ride just off its photosphere at any size.
   if (p.corona) p.corona.scale.setScalar(r * 1.055);
-  if (p.terraSkin) p.terraSkin.scale.setScalar(r * 1.004);
-  if (p.terraCloud) p.terraCloud.scale.setScalar(r * (1.024 + lift));
-  if (p.terraAtmo) p.terraAtmo.scale.setScalar(r * (1.09 + lift));
+  if (p.terraSkin) shellScale(p.terraSkin, b, r * 1.004);
+  if (p.terraCloud) shellScale(p.terraCloud, b, r * (1.024 + lift));
+  if (p.terraAtmo) shellScale(p.terraAtmo, b, r * (1.09 + lift));
   if (p.ring && b.ringSpec) p.ring.scale.setScalar(r * b.ringSpec.outer);
   if (p.disk) p.disk.scale.setScalar(r * 7);
   if (p.photon) p.photon.scale.setScalar(r * 5.6 * (p.disk ? HOLE_SHADOW : 1));
@@ -16910,7 +16920,7 @@ function updateVisuals(realDt, simDt) {
         // (the texture is pale grey: squared colour keeps the melt a deep orange through it)
         p.magmaShell.material.color.setRGB(Math.pow(hc[0] / 255, 2), Math.pow(hc[1] / 255, 2.2), Math.pow(hc[2] / 255, 2.4));
         p.magmaShell.material.opacity = molten;
-        p.magmaShell.scale.setScalar(r * (Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.02));
+        shellScale(p.magmaShell, b, r * (Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.02));
         p.magmaShell.rotation.y = b.rot;
         p.magmaShell.visible = true;
       } else if (p.magmaShell) p.magmaShell.visible = false;
@@ -16926,7 +16936,7 @@ function updateVisuals(realDt, simDt) {
         const hc = ramp(HEAT_RAMP, h), boost = (0.5 + 1.6 * h) * (1 - 0.8 * molten);
         p.heatShell.material.color.setRGB(hc[0] / 255 * boost, hc[1] / 255 * boost, hc[2] / 255 * boost);
         // above the highest ground and the sea, or the oceans stay dark under it
-        p.heatShell.scale.setScalar(r * (Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.03));
+        shellScale(p.heatShell, b, r * (Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.03));
         p.heatShell.rotation.y = b.rot;
         p.heatShell.visible = true;
       } else if (p.heatShell) p.heatShell.visible = false;
