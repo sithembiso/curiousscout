@@ -9801,6 +9801,25 @@ function shellScale(obj, b, k) {
   else obj.scale.setScalar(k);
 }
 
+/** Whether a body has a shape of its own rather than a ball: a lumpy asteroid
+    or comet, a broken chunk of rubble, or an egg like Haumea. */
+const ownShaped = (b, def) => !!(def.lumpy || def.ellipsoid || (b.rubble && b.m < 0.05 && !def.star));
+
+/** Fit a molten-rock or heat shell over a body. A round world gets a ball just
+    clear of its highest ground (or its sea); a body with a shape of its own gets
+    a skin cut from its own surface mesh, lifted a little off it, so the lava
+    covers every lump, crater and end and nothing pokes out through it. */
+function fitMeltShell(shell, b, r, round, lift) {
+  const p = b.parts, g = p.surf && p.surf.geometry;
+  if (ownShaped(b, TYPES[b.type]) && g && g.attributes && g.attributes.uv) {
+    if (shell.geometry !== g) shell.geometry = g;      // shared with the ground: never disposed with the shell
+    shell.scale.setScalar(r * lift);
+  } else {
+    if (shell.geometry !== SPHERE) shell.geometry = SPHERE;
+    shellScale(shell, b, r * round);
+  }
+}
+
 /** A world's ground (relief and all) stretched into an ellipsoid of semi-axes [x, y, z] (y the pole). */
 function ellipsoidGeometry(b, axes) {
   const src = reliefGeometry(b.type, b.seed), g = src.clone();
@@ -10243,7 +10262,7 @@ function buildWorld(b, def, grp) {
   const key = b.type + ':' + (b.seed % 3);
   const tex = surfaceTexture(b.type, b.seed, true);
   b.surfKey = paintJobs.has(key) ? key : null;
-  const ownShape = def.lumpy || def.ellipsoid || (b.rubble && b.m < 0.05 && !def.star);
+  const ownShape = ownShaped(b, def);
   const geo = b.surfKey && !ownShape ? SPHERE : baseGeometryFor(b);
   // Only the lumpy geometry is per-body; star geometry is shared from geoCache
   // and must never be disposed with the body that happened to build it.
@@ -16920,7 +16939,7 @@ function updateVisuals(realDt, simDt) {
         // (the texture is pale grey: squared colour keeps the melt a deep orange through it)
         p.magmaShell.material.color.setRGB(Math.pow(hc[0] / 255, 2), Math.pow(hc[1] / 255, 2.2), Math.pow(hc[2] / 255, 2.4));
         p.magmaShell.material.opacity = molten;
-        shellScale(p.magmaShell, b, r * (Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.02));
+        fitMeltShell(p.magmaShell, b, r, Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.02, 1.02);
         p.magmaShell.rotation.y = b.rot;
         p.magmaShell.visible = true;
       } else if (p.magmaShell) p.magmaShell.visible = false;
@@ -16936,7 +16955,7 @@ function updateVisuals(realDt, simDt) {
         const hc = ramp(HEAT_RAMP, h), boost = (0.5 + 1.6 * h) * (1 - 0.8 * molten);
         p.heatShell.material.color.setRGB(hc[0] / 255 * boost, hc[1] / 255 * boost, hc[2] / 255 * boost);
         // above the highest ground and the sea, or the oceans stay dark under it
-        shellScale(p.heatShell, b, r * (Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.03));
+        fitMeltShell(p.heatShell, b, r, Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.03, 1.03);
         p.heatShell.rotation.y = b.rot;
         p.heatShell.visible = true;
       } else if (p.heatShell) p.heatShell.visible = false;
