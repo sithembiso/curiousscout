@@ -1438,7 +1438,11 @@ const PHOTO_LIKE = {
   ice_world: { from: 'sol_europa', keep: 0.7, flip: true },
   dwarf_planet: { from: 'sol_charon', keep: 0.3, pal: [[0, [96, 88, 84]], [0.6, [176, 168, 160]], [1, [236, 232, 228]]] },
   sol_eris: { from: 'sol_triton', keep: 0, pal: [[0, [170, 170, 176]], [1, [252, 252, 255]]] },
-  sol_haumea: { from: 'sol_charon', keep: 0, flip: true, pal: [[0, [160, 158, 156]], [1, [250, 250, 252]]] },
+  // Haumea: bright, even crystalline ice, and its one known mark, the Dark Red Spot
+  sol_haumea: { from: 'sol_dione', keep: 0, gain: 0.6, pal: [[0, [178, 176, 176]], [0.5, [222, 222, 224]], [1, [250, 250, 252]]],
+    at: { u: 0.32, v: 0.47, r: 0.09, col: [156, 92, 80] } },
+  // 2012 VP113: a pinkish-red sednoid, its colour from methane ice baked by sunlight
+  sol_vp113: { from: 'sol_titania', keep: 0, pal: [[0, [92, 50, 42]], [0.55, [164, 100, 84]], [1, [214, 156, 136]]] },
   sol_makemake: { from: 'sol_pluto', keep: 0.2, flip: true, pal: [[0, [120, 70, 50]], [0.6, [208, 160, 128]], [1, [240, 220, 200]]] },
   sol_sedna: { from: 'sol_charon', keep: 0, pal: [[0, [80, 22, 14]], [0.6, [170, 66, 42]], [1, [222, 124, 92]]] },
   sol_quaoar: { from: 'sol_triton', keep: 0, flip: true, pal: [[0, [90, 56, 42]], [1, [200, 152, 126]]] },
@@ -3497,7 +3501,17 @@ const TYPES = {
   /* ---- out past Neptune: dwarf planets and the most distant worlds known -- */
   sol_haumea: {
     label: 'Haumea', group: 'SOLAR SYSTEM', pname: 'Haumea', mass: 6.7e-4, rad: 0.128,
-    surf: 'ice', spin: 0.163, lumpy: 0.30, rings: { inner: 1.9, outer: 2.1, pal: [[200, 200, 205], [120, 120, 130]], tilt: 0.2, opacity: 0.5 },
+    surf: 'ice', spin: 0.163,
+    // its ring: about 2,287 km from the centre and 70 km wide, in the plane of its equator
+    rings: { inner: 2.8, outer: 2.9, pal: [[200, 200, 205], [120, 120, 130]], tilt: 0, opacity: 0.5 },
+    /* Not a lump but a smooth stretched egg: spun once every four hours, its own
+       gravity pulls it into the shape a spinning fluid takes, a triaxial
+       ellipsoid about 2,322 x 1,704 x 1,026 km (Ortiz et al. 2017, from a
+       star it passed in front of), shortest along the axis it spins on.
+       As multiples of its mean radius: x and z across the equator, y the pole. */
+    ellipsoid: [1.456, 0.643, 1.068],
+    // bare crystalline water ice all over: no frozen ocean lying in its hollows
+    water: 0,
     opts: { pal: [[0, [190, 186, 182]], [1, [250, 250, 252]]] },
     blurb: 'An egg-shaped dwarf planet spinning so fast — once every four hours — that it has been stretched out long. It has a ring and two moons.'
   },
@@ -3534,7 +3548,7 @@ const TYPES = {
   },
   sol_vp113: {
     label: '2012 VP113', group: 'SOLAR SYSTEM', pname: '2012 VP113', mass: 5e-5, rad: 0.047,
-    surf: 'ice', spin: 0.5, opts: { pal: [[0, [120, 70, 58]], [1, [200, 150, 130]]] },
+    surf: 'ice', spin: 0.5, water: 0, opts: { pal: [[0, [120, 70, 58]], [1, [200, 150, 130]]] },
     blurb: 'Nicknamed "Biden" from its code letters VP. Like Sedna it never comes close to Neptune — something else must have flung it out there.'
   },
   sol_leleakuhonua: {
@@ -3919,7 +3933,7 @@ function makeBody(type, pos, vel, overrides) {
        worlds whose textures already paint their own seas keep them, and this is
        water ON TOP of that, put there by an icy impact or by the slider. */
     // an icy world's ice is real water, frozen: an ocean over the whole of it
-    water: o.water != null ? clamp(o.water, 0, 1) : (def.water || (def.surf === 'ice' ? ICE_WATER : 0)),
+    water: o.water != null ? clamp(o.water, 0, 1) : (def.water != null ? def.water : (def.surf === 'ice' ? ICE_WATER : 0)),
     // How much of its original mass the tides have already shaved off, and the
     // dust waiting to be released as a ring burst.
     stripped: 0,
@@ -4605,7 +4619,8 @@ const WATER_OF = {
 /** Can this thing hold an ocean at all? */
 function canHoldWater(b) {
   const def = TYPES[b.type];
-  return b.kind === 'body' && !def.star && !def.craft && !GASSY_SURF.has(def.surf);
+  // (nor on a stretched world: a sea is drawn as a sphere, and an egg is not one)
+  return b.kind === 'body' && !def.star && !def.craft && !GASSY_SURF.has(def.surf) && !def.ellipsoid;
 }
 
 /** How much water arrives when `b` lands on `a`, as a share of a full ocean. */
@@ -9776,6 +9791,18 @@ function lumpyGeometry(seed, amount, base) {
   return g;
 }
 
+/** A world's ground (relief and all) stretched into an ellipsoid of semi-axes [x, y, z] (y the pole). */
+function ellipsoidGeometry(b, axes) {
+  const src = reliefGeometry(b.type, b.seed), g = src.clone();
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) * axes[0], pos.getY(i) * axes[1], pos.getZ(i) * axes[2]);
+  g.computeVertexNormals();
+  weldNormals(g);
+  g.userData.grid = src.userData.grid || sphereGrid(src);
+  g.computeBoundingSphere();
+  return g;
+}
+
 /** The widthSegments × heightSegments a shared sphere was made with. */
 function sphereGrid(base) {
   const p = base.parameters;
@@ -10206,11 +10233,11 @@ function buildWorld(b, def, grp) {
   const key = b.type + ':' + (b.seed % 3);
   const tex = surfaceTexture(b.type, b.seed, true);
   b.surfKey = paintJobs.has(key) ? key : null;
-  const ownShape = def.lumpy || (b.rubble && b.m < 0.05 && !def.star);
+  const ownShape = def.lumpy || def.ellipsoid || (b.rubble && b.m < 0.05 && !def.star);
   const geo = b.surfKey && !ownShape ? SPHERE : baseGeometryFor(b);
   // Only the lumpy geometry is per-body; star geometry is shared from geoCache
   // and must never be disposed with the body that happened to build it.
-  b.ownGeo = def.lumpy ? geo : null;
+  b.ownGeo = def.lumpy || def.ellipsoid ? geo : null;
 
   let mat;
   if (photo) {
@@ -11099,6 +11126,7 @@ function baseGeometryFor(b) {
        finer one to be smooth ON. */
     return lumpyGeometry(b.seed, amt, sphereLump());       // fine enough to be smooth to the eye
   }
+  if (def.ellipsoid) return ellipsoidGeometry(b, def.ellipsoid);
   if (def.surf === 'star') return starGeometry(b.type, b.seed);
   /* A chunk knocked off in a collision is a broken lump, not a ball — each
      one its own shape — until it grows big enough to pull itself round. */
@@ -15675,7 +15703,9 @@ function frameOn(b, margin) {
   view.target.copy(b.p);
   // A galaxy's bulge is a speck next to its disc; framing on the bulge would
   // put the camera inside the thing you asked to look at.
-  const r = b.kind === 'gal' ? b.galR : visRadius(b);
+  const ell = b.kind === 'body' && TYPES[b.type].ellipsoid;
+  // (a stretched world by its longest reach, or its ends are cut off)
+  const r = b.kind === 'gal' ? b.galR : visRadius(b) * (ell ? Math.max(...ell) : 1);
   view.dist = clamp(r * (margin || 9), MIN_DIST, MAX_DIST);
 }
 
