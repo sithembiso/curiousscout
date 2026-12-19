@@ -4019,7 +4019,10 @@ function unique(base) {
 
 /* ================================================================ sim state */
 
-const MAX_BODIES = 420;
+// How many bodies the universe can hold at once. Gravity is worked out between
+// every pair, so the cost grows as the square of this: a full universe of 1,500
+// is about 1.1 million pairs a step, and the physics takes fewer, longer steps.
+const MAX_BODIES = 1500;
 const BH_VIS = 60;      // black holes are drawn this much larger than their true horizon
 
 const sim = {
