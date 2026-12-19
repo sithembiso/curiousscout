@@ -5718,6 +5718,7 @@ function merge(a, b, vImp, vEsc, mark) {
   a.impactHeat = Math.max(a.impactHeat || 0, heat);
   blowOffAir(a, heat, com, vel, vEsc);
   if (a.impactHeat >= 0.5) meltAll(a);
+  if (!gasMix) startImpactHue(a, b, vImp);
   fx.flash(com, visRadius(a) * 4, [255, 210, 150], 0.7);
   // (a thousand protoplanets crash all the time: only a change worth telling gets told)
   if (!(a.proto && b.proto) || ev) toast(note + (clumped > 0 ? ' — knots of it flew off' : '') +
@@ -5769,6 +5770,7 @@ function shatter(a, b, vImp) {
   const heat = impactHeatOf(a, b, vImp, vEsc);
   a.impactHeat = Math.max(a.impactHeat || 0, heat);
   if (heat >= 0.5) meltAll(a);
+  startImpactHue(a, b, vImp);
 
   /* What is left splits three ways: a few big solid fragments, a handful of
      selectable knots that are mostly still vapour, and the fine gas already
@@ -14747,6 +14749,7 @@ function swarmCrashes(d) {
     the flash, a spray of glowing debris, the scar, and the heat of the hit. */
 function protoCrash(a, b) {
   const mTot = a.m + b.m;
+  const vImp = a.v.distanceTo(b.v);
   const hitDir = b.p.clone().sub(a.p);
   const vEsc = vEscape(a, b);
   const com = a.p.clone().multiplyScalar(a.m).addScaledVector(b.p, b.m).divideScalar(mTot);
@@ -14762,6 +14765,7 @@ function protoCrash(a, b) {
   if (parts.free.length > 400) a.m -= ejecta(com, vel, 50, b.m * 0.002, vEsc, [255, 214, 150], [120, 60, 36], visRadius(a), { speed: 0.7, sizeMin: 6, sizeMax: 16, cool: 0.5 });
   addScar(a, hitDir, clamp(Math.cbrt(b.m / mTot) * 1.5, 0.14, 1.1), b.v.clone().sub(a.v));
   a.impactHeat = Math.max(a.impactHeat || 0, Math.min(impactHeatOf(a, b, b.v.distanceTo(vel), vEsc), 0.45));
+  startImpactHue(a, b, vImp);
   fx.flash(com, visRadius(a) * 4, [255, 196, 130], 0.6);
   removeBody(b);
   if (sim.selected === b) select(a);
@@ -17228,6 +17232,89 @@ function refreshStarCache() {
   for (const e of supernovae) if (e.lum > 1e-3) sim.starCache.push(e);
 }
 
+/* -------------------------------------------------------------- impact hue */
+/*
+ * A hit heats the whole surface of the world it lands on, and the surface shows
+ * it in colour: yellow-orange at first, then as it cools orange, blood orange,
+ * red, velvet, maroon and a cold periwinkle, and at last back to the colour of
+ * its own ground. The first few glow by their own heat, so a fresh hit shows on
+ * the night side too. How long it takes depends on how fast the impactor was
+ * going (a faster hit puts in more heat); how strong the colour is, on how big
+ * the impactor was next to the world (a pebble barely tints it, a Theia turns
+ * the whole world yellow-orange). The crater it leaves stays.
+ */
+const IMPACT_HUE = [
+  [0.00, [255, 174, 66]],    // yellow-orange
+  [0.14, [255, 140, 0]],     // orange
+  [0.28, [222, 70, 28]],     // blood orange
+  [0.42, [200, 16, 46]],     // red
+  [0.57, [122, 31, 61]],     // velvet
+  [0.72, [94, 18, 36]],      // maroon
+  [0.87, [142, 156, 224]],   // periwinkle
+  [1.00, [142, 156, 224]]
+];
+const HUE_DAYS = 0.4;          // × (impact speed in km/s)^1.5: days to cool right down (10 km/s: 13 days, 30: 66)
+const _hueC = new THREE.Color();
+
+/** Heat world `a` with a hit from `b` at relative speed vImp (Gm/day). */
+function startImpactHue(a, b, vImp) {
+  if (!a || a.kind !== 'body' || TYPES[a.type].star) return;
+  const s = clamp(Math.sqrt(b.m / Math.max(a.m, 1e-12)) * 3, 0, 1);
+  if (s < 0.04) return;                                   // a pebble: no colour to see
+  const kms = Math.max(vImp / KMS, 1);
+  const dur = clamp(HUE_DAYS * Math.pow(kms, 1.5), 1, 365.25 * 5);
+  const old = a.hue;
+  // a second hit before the first has cooled starts it again, as strong and as long as the worse of the two
+  const left = old ? old.dur - old.t : 0;
+  a.hue = { t: 0, dur: Math.max(dur, left), s: Math.max(s, old ? old.s : 0) };
+}
+
+/* The colour goes into the ground's own shader, taking the place of its colour
+   but keeping its light and shade, so the hills and the crater still show
+   through and the night side is still dark. (A plain tint would only multiply
+   with the ground's own colours: periwinkle over red rock comes out olive.) */
+function hueShader(mat) {
+  if (mat.userData.hueU) return mat.userData.hueU;
+  const U = mat.userData.hueU = { uHue: { value: new THREE.Color() }, uHueW: { value: 0 } };
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uHue = U.uHue; sh.uniforms.uHueW = U.uHueW;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uHue; uniform float uHueW;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      if (uHueW > 0.0) {
+        float hueL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uHue * (0.55 + 1.1 * hueL), uHueW);
+      }`);
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '+hue';
+  mat.needsUpdate = true;
+  return U;
+}
+
+function impactHue(b, mat, simDt) {
+  const H = b.hue;
+  if (!H) { if (mat.userData.hueU) mat.userData.hueU.uHueW.value = 0; return; }
+  H.t += Math.max(simDt, 0);
+  const k = H.t / H.dur;
+  if (k >= 1) { b.hue = null; if (mat.userData.hueU) mat.userData.hueU.uHueW.value = 0; return; }
+  const c = ramp(IMPACT_HUE, k);
+  _hueC.setRGB(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear();
+  // full colour, then the last stretch fades back to the surface's own
+  const w = H.s * (1 - smoothstep(clamp((k - 0.87) / 0.13, 0, 1)));
+  const U = hueShader(mat);
+  U.uHue.value.copy(_hueC);
+  U.uHueW.value = w;
+  // the hot colours shine by themselves, fading out by the time it is red
+  const glow = w * (1 - smoothstep(clamp(k / 0.45, 0, 1))) * 0.85;
+  if (glow > 0) {
+    mat.emissive.r = Math.max(mat.emissive.r, _hueC.r * glow);
+    mat.emissive.g = Math.max(mat.emissive.g, _hueC.g * glow);
+    mat.emissive.b = Math.max(mat.emissive.b, _hueC.b * glow);
+  }
+}
+
 /* -------------------------------------------------------------- lava lakes */
 /*
  * A hot world (above 70 °C on average) has lava lying open on it: lakes in its lowest ground, and thin
@@ -17238,9 +17325,9 @@ function refreshStarCache() {
  * so it lies exactly on the hollows it fills.
  *
  * How much shows follows how hot the world is, from whichever heat is greatest:
- * a lava world's own; a surface baked by its star; the heat of a big impact as
- * it cools (the magma ocean crusts over, and the lakes are what stays open
- * longest); or tides kneading its inside hotter than it would be on its own.
+ * a lava world's own; a surface baked by its star; or tides kneading its inside
+ * hotter than it would be on its own. (An impact's heat shows differently: as
+ * the colour of the struck surface, see impactHue.)
  */
 function lavaHeat(b, def, impact) {
   if (b.kind !== 'body' || def.star || def.craft || GASSY_SURF.has(def.surf)) return 0;
@@ -17255,9 +17342,8 @@ const LAVA_MIN_T = 273.15 + 70;     // K: 70 °C
 function lavaHeatOf(b, def, impact) {
   const own = def.glowHot || 0;
   const sun = clamp((b.temp - 650) / 900, 0, 1);
-  const hit = clamp(impact * 3.3, 0, 1);
   const tide = clamp(((b.coreT || 0) - baseCoreT(def, b.m)) / 4000, 0, 1);
-  return Math.max(own, sun, hit, tide);
+  return Math.max(own, sun, tide);
 }
 
 /** Where the lava lies on a world, as a mask (red channel): lakes in its low ground, and cracks between. */
@@ -17722,55 +17808,11 @@ function updateVisuals(realDt, simDt) {
       // A freshly transformed world glows from the heat of its own collapse.
       const pulse = b.glowPulse ? Math.pow(b.glowPulse, 0.7) : 0;
       const e = Math.max(base, hot * 0.85, pulse);
-      // Impact heat runs white-hot to yellow to orange as it cools.
+      // (an impact's heat shows as the colour of the struck surface: see impactHue)
       const h = b.impactHeat || 0;
-      /* ...and the whole surface glows only while it is still mostly melt. Once
-         it has cooled enough to crust over, the crust goes dark, and what glows
-         is the lava still lying open in lakes and cracks (see updateLavaLakes):
-         plain to see on the night side. */
-      const hg = h * smoothstep(clamp((h - 0.2) / 0.14, 0, 1));
-      mat.emissive.setRGB(Math.max(e, hg * 1.1), Math.max(e * 0.28, hg * lerp(0.35, 0.95, h)),
-        Math.max(e * 0.05, hg * lerp(0.06, 0.7, h * h)));
-      /* The glow above only lights the rock, and on a world with sea, cloud and
-         air over it that hides it. A struck world glows all over, through all
-         of that — a whole surface of molten rock — so the heat also goes on as
-         a shell of churning melt, added on top: white-hot, then yellow, orange
-         and out. */
-      /* Hot enough and the whole surface is molten: a solid skin of lava over
-         everything — continents, sea and clouds — not a glow laid on top. */
-      const molten = smoothstep(clamp((h - 0.3) / 0.3, 0, 1));
-      if (molten > 0.01 && !tiny) {
-        if (!p.magmaShell) {
-          p.magmaShell = new THREE.Mesh(SPHERE, new THREE.MeshBasicMaterial({
-            map: cachedTexture('lava', lavaTexture), transparent: true, depthWrite: false }));
-          p.magmaShell.renderOrder = 8;
-          b.obj.add(p.magmaShell);
-        }
-        // churning yellow-orange melt with dark veins, never a blank white ball
-        const hc = ramp(HEAT_RAMP, h * 0.5);
-        // (the texture is pale grey: squared colour keeps the melt a deep orange through it)
-        p.magmaShell.material.color.setRGB(Math.pow(hc[0] / 255, 2), Math.pow(hc[1] / 255, 2.2), Math.pow(hc[2] / 255, 2.4));
-        p.magmaShell.material.opacity = molten;
-        fitMeltShell(p.magmaShell, b, r, Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.02, 1.02);
-        p.magmaShell.rotation.y = b.rot;
-        p.magmaShell.visible = true;
-      } else if (p.magmaShell) p.magmaShell.visible = false;
-      if (hg > 0.01 && !tiny && molten < 0.6) {
-        if (!p.heatShell) {
-          p.heatShell = new THREE.Mesh(SPHERE, new THREE.MeshBasicMaterial({
-            map: cachedTexture('lava', lavaTexture), transparent: true, depthWrite: false,
-            blending: THREE.AdditiveBlending }));
-          p.heatShell.renderOrder = 9;          // after the sea and the clouds, or they paint over it
-          b.obj.add(p.heatShell);
-        }
-        // (over a magma ocean this is only a faint shimmer, or it bleaches the melt to white)
-        const hc = ramp(HEAT_RAMP, h), boost = (0.5 + 1.6 * h) * (1 - 0.8 * molten) * (hg / h);
-        p.heatShell.material.color.setRGB(hc[0] / 255 * boost, hc[1] / 255 * boost, hc[2] / 255 * boost);
-        // above the highest ground and the sea, or the oceans stay dark under it
-        fitMeltShell(p.heatShell, b, r, Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.03, 1.03);
-        p.heatShell.rotation.y = b.rot;
-        p.heatShell.visible = true;
-      } else if (p.heatShell) p.heatShell.visible = false;
+      mat.emissive.setRGB(e, e * 0.28, e * 0.05);
+      if (p.magmaShell) p.magmaShell.visible = false;
+      if (p.heatShell) p.heatShell.visible = false;
       updateLavaLakes(b, def, p, h, tiny);
       const cold = clamp((110 - b.temp) / 70, 0, 1) * 0.5;
       mat.color.copy(b.baseColor).lerp(FROST, cold);
@@ -17782,12 +17824,8 @@ function updateVisuals(realDt, simDt) {
         const veg = Math.min(clamp(b.terra != null ? b.terra : 1, 0, 1), lifeOf(b));
         if (veg < 1) mat.color.lerp(DEAD, 1 - veg);
       }
-      // A world remade by a magma ocean has a new crust: none of its old lands
-      if (b.resurfaced) {
-        const crust = cachedTexture('lava', lavaTexture);
-        if (mat.map !== crust) { mat.map = crust; mat.needsUpdate = true; }
-        mat.color.copy(CRUST);
-      }
+      // the colour of a fresh impact, cooling back to the surface's own
+      impactHue(b, mat, simDt);
     }
 
     // ---- the living layer fading in or out over a terraformed world
