@@ -1032,6 +1032,18 @@ function fmtFar(lgGm) {
 }
 const LY_GM = 9.46073e6;           // one light-year in Gm
 
+/** A temperature, held in kelvin as the physics wants it, shown in degrees Celsius:
+    -270 °C for deep space, 15 °C for Earth, 5,500 °C for the Sun's surface, and
+    millions of degrees for the inside of a star (where the 273 makes no difference). */
+function fmtTemp(k) {
+  if (!(k >= 0)) return '—';
+  if (k >= 1e6) return prec(k / 1e6, 3) + ' million °C';
+  const c = Math.round(k - 273.15);
+  return (c < 0 ? '\u2212' + (-c).toLocaleString() : c.toLocaleString()) + ' °C';
+}
+/** A Celsius number for writing into a sentence (no unit). */
+const toC = (k) => Math.round(k - 273.15);
+
 function fmtSpeed(gmPerDay) {
   const kms = gmPerDay * 1e9 / 86400 / 1000;
   if (kms >= 1000) return prec((kms / 299792.458 * 100), 3) + '% c';
@@ -5872,12 +5884,12 @@ function terraCheck(b) {
   }
   const t = Math.round(b.temp);
   if (b.temp < TERRA_MIN_T) {
-    return no(b.name + ' is too cold: ' + t.toLocaleString() + ' K, and water freezes at 273. Move it ' +
-      'closer to a star — or give it a brighter one — until it reads at least ' + TERRA_MIN_T + ' K.');
+    return no(b.name + ' is too cold: ' + fmtTemp(b.temp) + ', and water freezes at 0 °C. Move it ' +
+      'closer to a star — or give it a brighter one — until it reads at least ' + fmtTemp(TERRA_MIN_T) + '.');
   }
   if (b.temp > TERRA_MAX_T) {
-    return no(b.name + ' is too hot: ' + t.toLocaleString() + ' K. Any ocean would boil straight off. ' +
-      'Move it further out until it reads under ' + TERRA_MAX_T + ' K.');
+    return no(b.name + ' is too hot: ' + fmtTemp(b.temp) + '. Any ocean would boil straight off. ' +
+      'Move it further out until it reads under ' + fmtTemp(TERRA_MAX_T) + '.');
   }
   return { ok: true, why: '' };
 }
@@ -14214,7 +14226,7 @@ function focusGalaxyStar(k) {
   const rs = galx.rad[k] / (R_SUN * R_EARTH);
   const size = rs < 0.05 ? Math.round(galx.rad[k] * 1e6).toLocaleString() + ' km across'
     : (rs >= 100 ? Math.round(rs).toLocaleString() : prec(rs, 2)) + ' R☉';
-  const hot = galx.temp[k] > 0 ? ', ' + Math.round(galx.temp[k]).toLocaleString() + ' K' : '';
+  const hot = galx.temp[k] > 0 ? ', ' + fmtTemp(galx.temp[k]) : '';
   const np = planetsOf(k).list.length;
   toast('Locked on to ' + (/^[aeiou]/i.test(ty.name) ? 'an ' : 'a ') + ty.name + ' — ' + size + hot +
     (ty.note ? '. ' + ty.note[0].toUpperCase() + ty.note.slice(1) : '') +
@@ -16117,8 +16129,8 @@ function landBlock(b) {
   if (!b || !b.alive || b.kind !== 'body') return 'There is nothing solid there to land on.';
   const def = TYPES[b.type];
   if (def.star && !def.dead) {
-    return b.name + ' is a ' + def.label.toLowerCase() + ' — at ' + Math.round(b.temp).toLocaleString() +
-      ' K you would be vaporised long before you touched down.';
+    return b.name + ' is a ' + def.label.toLowerCase() + ' — at ' + fmtTemp(b.temp) +
+      ' you would be vaporised long before you touched down.';
   }
   if (def.craft) return b.name + ' is a spacecraft, far too small to land on.';
   return null;
@@ -18302,18 +18314,18 @@ const UNITS = {
   percent: { '%': 1, 'percent': 1 }
 };
 const UNIT_EXAMPLE = { mass: '2.5 M☉ or 6e24 kg', length: '5000 km or 1.5 R⊕', time: '10 hours or 3 days',
-  temp: '5800 K', angle: '23°', plain: '2.3', percent: '40%' };
+  temp: '5500 °C', angle: '23°', plain: '2.3', percent: '40%' };
 
 /** Read "<number> [unit]" as a value in the quantity's base unit. `shown` supplies the default unit. */
 function parseQuantity(text, q, shown) {
-  const m = /^\s*([-+]?(?:\d[\d,]*\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(.*)$/i.exec(String(text).replace(/↺/g, ''));
+  const m = /^\s*([-+]?(?:\d[\d,]*\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(.*)$/i.exec(String(text).replace(/↺/g, '').replace(/\u2212/g, '-'));
   if (!m) return NaN;
   let n = Number(m[1].replace(/,/g, ''));
   let unit = m[2].trim().toLowerCase();
   if (!unit) {
     // No unit typed: use the one on display, e.g. "1.00 M☉" or "9.60×10²⁰ kg"
     unit = String(shown).replace(/↺/g, '').replace(/×10[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/, '')
-      .replace(/^[\s\d.,+-]+/, '').trim().toLowerCase();
+      .replace(/^[\s\d.,+\u2212-]+/, '').trim().toLowerCase();
   }
   if (/million/.test(unit)) { n *= 1e6; unit = unit.replace('million', '').trim(); }
   if (q === 'temp' && /^°?c$|celsius/.test(unit)) return n + 273.15;
@@ -18478,7 +18490,7 @@ function renderCloudInspector(e) {
     '<input type="range" id="is-ctemp" min="1" max="7" step="0.01" value="' +
     Math.log10(clamp(e.coreT, 10, IGNITE_T)).toFixed(3) + '"></div>' +
     '<p class="an-note">Squeezing a cloud heats its middle — halve the radius and you double the ' +
-    'core temperature. Drag this all the way to <b>10 million K</b> and hydrogen fusion starts.</p>' +
+    'core temperature. Drag this all the way to <b>10 million °C</b> and hydrogen fusion starts.</p>' +
     '<div class="an-sec">WHAT IT WOULD MAKE</div>' +
     '<p class="an-note" id="is-cfore"></p>' +
     '<div class="an-row"><button id="is-collapse">COLLAPSE NOW</button></div>' +
@@ -18782,7 +18794,7 @@ function customiseHTML(b) {
       Math.log10(clamp(def.star ? b.temp : (b.coreT || 300), 10, 2e7)).toFixed(3) + '"></div>' +
       '<p class="an-note">' + (def.star
         ? (STAR_PAINT[b.type] ? 'A ' + def.label + ' keeps its own colour (' + STAR_PAINT[b.type].name + ') whatever its temperature — but the heat it gives its planets still follows this number.' : 'The colour of this star is its temperature — cool is red, hot is blue.')
-        : 'How hot it is deep down. Earth\'s core is about 5,700 K. Push it far enough and the surface glows.') +
+        : 'How hot it is deep down. Earth\'s core is about 5,400 °C. Push it far enough and the surface glows.') +
       '</p>';
   }
 
@@ -18937,8 +18949,7 @@ function bindCustomise(b) {
     const star = TYPES[b.type].star;
     const showT = () => {
       const t = star ? b.temp : b.coreT;
-      $('is-ctv2').textContent = t >= 1e6 ? prec((t / 1e6), 3) + ' million K'
-        : Math.round(t).toLocaleString() + ' K';
+      $('is-ctv2').textContent = fmtTemp(t);
     };
     showT();
     ct.addEventListener('input', () => {
@@ -19596,9 +19607,7 @@ function updateInspectorStats() {
       ? Math.round(b.age).toLocaleString() + ' days'
       : prec((b.age / 365.25), 3) + ' years';
     inspRefs.clum.textContent = b.lum > 0.01 ? fmtLum(b.lum) : (b.glowText || 'gone dark');
-    inspRefs.ctv.textContent = b.coreT >= 1e6
-      ? prec((b.coreT / 1e6), 3) + ' million K'
-      : Math.round(b.coreT).toLocaleString() + ' K';
+    inspRefs.ctv.textContent = fmtTemp(b.coreT);
     inspRefs.cfore.textContent = cloudForecast(c.mass);
     return;
   }
@@ -19624,7 +19633,7 @@ function updateInspectorStats() {
   inspRefs.den.textContent = b.kind === 'bh' ? '—' : fmtDensity(b.m, b.r);
   inspRefs.spd.textContent = fmtSpeed(b.v.length());
   updateVelocityReadout(b);
-  inspRefs.tmp.textContent = b.kind === 'bh' ? '—' : Math.round(b.temp).toLocaleString() + ' K';
+  inspRefs.tmp.textContent = b.kind === 'bh' ? '—' : fmtTemp(b.temp);
   if (inspRefs.air) inspRefs.air.textContent = Math.round((b.air != null ? b.air : 1) * 100) + '%' +
     (b.impactHeat > 0.05 ? ' — glowing hot' : '');
   if (inspRefs.band) {
@@ -19642,7 +19651,7 @@ function updateInspectorStats() {
     // Flagged when the tide is actively kneading it, because that is the moment
     // the number means something.
     const hot = b.tideX > 0.02 ? ' ▲' : '';
-    inspRefs.core.textContent = (t >= 1e6 ? prec((t / 1e6), 3) + ' M' : Math.round(t).toLocaleString() + ' ') + 'K' + hot;
+    inspRefs.core.textContent = fmtTemp(t) + hot;
   }
   if (inspRefs.strip) {
     inspRefs.strip.textContent = Math.round(clamp(b.stripped / Math.max(b.m0, 1e-12), 0, 1) * 100) + '% of it';
@@ -22429,7 +22438,7 @@ function openHelp() {
     '<li>Three things have to be true, and they are the three things that actually decide whether a world can be lived on:</li>' +
     '<li><b>Heavy enough.</b> Under about a twentieth of an Earth its gravity cannot hold an atmosphere down and the air leaks away into space. That is not a made-up rule — it is precisely why <b>Mars</b> is a frozen desert with a hundredth of our air pressure, despite once having rivers running across it.</li>' +
     '<li><b>Not too heavy.</b> Past about twenty Earths a rocky world starts holding on to hydrogen as well, and turns into a small Neptune with no surface at all to stand on.</li>' +
-    '<li><b>The right heat.</b> Water has to be able to sit on the surface as a liquid: roughly 258 K to 348 K. This is the whole meaning of the <b>habitable zone</b>, and it is worked out from the real starlight falling on that world right now — so <b>moving a planet changes the answer</b>. Drag a frozen world inwards until the panel stops complaining and it will take.</li>' +
+    '<li><b>The right heat.</b> Water has to be able to sit on the surface as a liquid: roughly \u221215 °C to 75 °C. This is the whole meaning of the <b>habitable zone</b>, and it is worked out from the real starlight falling on that world right now — so <b>moving a planet changes the answer</b>. Drag a frozen world inwards until the panel stops complaining and it will take.</li>' +
     '<li>It is not instant and it is <b>not permanent</b>. Oceans fill the world\'s own craters and lowlands, clouds gather and the land greens over across a few years — and <b>ADD WATER</b> and <b>DRAIN</b> let you pour in more or let some out — and the world only stays that way while those three things stay true. Shove it out past the snow line, or feed its star until it swells, and it browns off and dies — <b>twice as fast as it grew</b>, because ruining something is always quicker than building it.</li>' +
     '<li>The world underneath keeps its own name and its own kind. A terraformed Mars is still Mars, with the living layer laid over the top — and it is still Mars when it dies back.</li>' +
     '<li>Try <b>Terraforming</b> in Systems: four dead worlds around one star, and only one of them can be brought to life where it stands. The other three each fail for a different one of the three reasons.</li>' +
@@ -22544,7 +22553,7 @@ function openHelp() {
     '<li>What a supernova leaves behind is a few solar masses of enriched gas — and that is where the <b>next</b> generation of stars comes from. Our own Solar System is thought to have condensed out of a cloud like it, which is why the oldest meteorites still carry the decay products of supernova iron.</li>' +
     '<li><b>Click the cloud</b> once the flash has faded and it selects like anything else. The panel shows how much gas and dust is genuinely still there — not the amount thrown, the amount that has not yet been swallowed, absorbed or blown out of the system.</li>' +
     '<li>Drag <b>Core temperature</b> and the cloud squeezes. That link is the virial theorem: a self-gravitating ball has kT ≈ GMμ/R, so halving the radius doubles the temperature in the middle. It is why protostars go on getting hotter all the way down.</li>' +
-    '<li>Reach <b>10 million kelvin</b> and hydrogen fuses. The cloud collapses into a star weighing exactly what the gas weighed, drifting exactly as the gas drifted, and the leftover couple of percent flattens into a disc and accretes into planets.</li>' +
+    '<li>Reach <b>10 million °C</b> and hydrogen fuses. The cloud collapses into a star weighing exactly what the gas weighed, drifting exactly as the gas drifted, and the leftover couple of percent flattens into a disc and accretes into planets.</li>' +
     '<li>The planets orbit in <b>the plane the cloud was already spinning in</b>, taken from its real angular momentum. That is why every planet in a real system goes round the same way in nearly the same plane — they all inherit the spin of one cloud.</li>' +
     '<li>Rock forms inside the <b>snow line</b> and ice and giants outside it — 2.7 AU in our own nebula, further out around a brighter star, because that is where water ice can survive.</li>' +
     '<li>Not every cloud makes a star. Under <b>0.075 solar masses</b> — about eighty Jupiters — hydrogen never catches and you get a brown dwarf instead, glowing on its own contraction and slowly fading. The panel tells you which you are about to get before you commit.</li>' +
