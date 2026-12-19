@@ -3390,7 +3390,7 @@ const TYPES = {
   /* ---- the real Solar System -------------------------------------------- */
   /* Real masses, real radii, real spin periods, real axial tilts.            */
   sol_sun: {
-    label: 'The Sun', group: 'SOLAR SYSTEM', pname: 'Sol', mass: M_SUN, rad: R_SUN,
+    label: 'The Sun', group: 'SOLAR SYSTEM', pname: 'Sun', mass: M_SUN, rad: R_SUN,
     surf: 'star', temp: 5772, star: true, spin: 25.05, spots: 8, tilt: 0.126, opts: { warm: 0.34 },
     blurb: 'Our own star. It holds 99.86% of all the mass in the Solar System, and has another five billion years to go.'
   },
@@ -21343,7 +21343,7 @@ const PRESETS = [
     dist: 1.1,
     build() {
       // The Sun is here purely so there is something to light the pair by.
-      const sun = makeBody('sun_like', new V3(-AU, 0, 0), new V3(), { name: 'Sol' });
+      const sun = makeBody('sun_like', new V3(-AU, 0, 0), new V3(), { name: 'Sun' });
       const e = makeBody('terrestrial', new V3(), new V3(), { name: 'Earth' });
       e.v.copy(circularVelocity(sun, e.p));
       // orbitBody already inherits Earth's velocity, so no extra offset here
@@ -21422,7 +21422,7 @@ const PRESETS = [
     name: 'Rogue Encounter', desc: 'A starless wanderer falls through a quiet system and wrecks the orbits.',
     dist: 700,
     build() {
-      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sol' });
+      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sun' });
       orbitBody('terrestrial', s, 149.6, { ang: 0.2 });
       orbitBody('desert_world', s, 227.9, { ang: 2.2 });
       orbitBody('gas_giant', s, 620, { ang: 4.1 });
@@ -21434,7 +21434,7 @@ const PRESETS = [
     name: 'Comet Swarm', desc: 'Fourteen dirty snowballs on long ellipses, growing tails as they round the star.',
     dist: 1400,
     build() {
-      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sol' });
+      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sun' });
       orbitBody('terrestrial', s, 149.6, { ang: 1 });
       orbitBody('gas_giant', s, 778, { ang: 3 });
       for (let i = 0; i < 14; i++) {
@@ -21447,7 +21447,7 @@ const PRESETS = [
     name: 'Asteroid Belt', desc: 'A star, a giant, and forty rocks caught in between.',
     dist: 900,
     build() {
-      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sol' });
+      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sun' });
       orbitBody('terrestrial', s, 149.6, { ang: 0.9 });
       orbitBody('gas_giant', s, 778.6, { ang: 2.6, over: { name: 'Jupiter' } });
       for (let i = 0; i < 40; i++) {
@@ -21459,7 +21459,7 @@ const PRESETS = [
     name: 'Hypothetical Zoo', desc: 'Every world we think might be out there but have never confirmed.',
     dist: 620,
     build() {
-      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sol' });
+      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sun' });
       const t = ['chthonian', 'carbon_world', 'iron_world', 'super_puff', 'eyeball_world', 'hycean_world', 'theia', 'planet_nine'];
       t.forEach((k, i) => orbitBody(k, s, 60 + i * 62, { ang: i * 0.9 }));
     }
@@ -21537,7 +21537,7 @@ const PRESETS = [
     name: 'A Solar System Being Born', desc: 'A young star inside the disc of gas and dust it is still feeding from. Start time and watch planets condense out of it, one at a time.',
     dist: 9000,
     build() {
-      const s = makeBody('protostar', new V3(), new V3(), { name: 'Sol' });
+      const s = makeBody('protostar', new V3(), new V3(), { name: 'Sun' });
       sim.running = true;
       return s;
     }
@@ -21546,7 +21546,7 @@ const PRESETS = [
     name: 'Ring Workshop', desc: 'One giant, no rings — yet. Open CUSTOMISE on it and build a set: pick the edges, how solid they are, and two colours.',
     dist: 3,
     build() {
-      const s = makeBody('sun_like', new V3(-AU * 6, 0, 0), new V3(), { name: 'Sol' });
+      const s = makeBody('sun_like', new V3(-AU * 6, 0, 0), new V3(), { name: 'Sun' });
       const g = makeBody('gas_giant', new V3(), new V3(), { name: 'Workshop', rings: null });
       g.v.copy(circularVelocity(s, g.p));
       orbitBody('moon', g, 1.9, { ang: 0.7 });
@@ -21664,7 +21664,7 @@ const PRESETS = [
     name: 'Terraforming', desc: 'Four dead worlds around one star. Only one of them can be brought to life where it stands — select each and the panel tells you exactly what is wrong with the other three.',
     dist: 900,
     build() {
-      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sol' });
+      const s = makeBody('sun_like', new V3(), new V3(), { name: 'Sun' });
       // Too close: an ocean here would boil off.
       orbitBody('desert_world', s, 0.42 * AU, { ang: 0.4, over: { name: 'Cinder', mass: 0.9 } });
       // In the zone, heavy enough, and dead. This is the one.
@@ -21837,7 +21837,8 @@ function loadUniverse() {
   for (const s of data.bodies || []) {
     if (!TYPES[s.ty]) continue;
     const b = makeBody(s.ty, new V3().fromArray(s.p), new V3().fromArray(s.v), {
-      mass: s.m, r: s.r, name: s.n, seed: s.s, spin: s.sp, tilt: s.ti, age: s.ag,
+      // (the Sun was once called Sol: a universe saved then still gets the Sun)
+      mass: s.m, r: s.r, name: s.n === 'Sol' ? 'Sun' : s.n, seed: s.s, spin: s.sp, tilt: s.ti, age: s.ag,
       coreT: s.ct, rings: s.rg !== undefined ? s.rg : undefined,
       terra: s.tf, terraOn: s.tfo, water: s.wa,
       // The disc is restored below with its saved budget, not a fresh one.
