@@ -1440,7 +1440,9 @@ function loadPlanetPhotos() {
  */
 const PHOTO_LIKE = {
   desert_world: { from: 'sol_mars', keep: 0.35, pal: [[0, [96, 70, 44]], [0.5, [186, 150, 102]], [1, [238, 216, 172]]] },
-  sol_gonggong: { from: 'sol_mars', keep: 0.2, flip: true, pal: [[0, [70, 30, 24]], [0.6, [150, 70, 50]], [1, [210, 130, 100]]] },
+  // Gonggong: one of the reddest, darkest dwarf planets (it reflects about 14% of
+  // light), its ice stained by sunlight-baked methane. Never photographed close.
+  sol_gonggong: { from: 'sol_oberon', keep: 0, flip: true, pal: [[0, [58, 22, 16]], [0.55, [128, 52, 36]], [1, [190, 104, 78]]] },
   ice_world: { from: 'sol_europa', keep: 0.7, flip: true },
   dwarf_planet: { from: 'sol_charon', keep: 0.3, pal: [[0, [96, 88, 84]], [0.6, [176, 168, 160]], [1, [236, 232, 228]]] },
   sol_eris: { from: 'sol_triton', keep: 0, pal: [[0, [170, 170, 176]], [1, [252, 252, 255]]] },
@@ -1449,7 +1451,9 @@ const PHOTO_LIKE = {
     at: { u: 0.32, v: 0.47, r: 0.09, col: [156, 92, 80] } },
   // 2012 VP113: a pinkish-red sednoid, its colour from methane ice baked by sunlight
   sol_vp113: { from: 'sol_titania', keep: 0, pal: [[0, [92, 50, 42]], [0.55, [164, 100, 84]], [1, [214, 156, 136]]] },
-  sol_makemake: { from: 'sol_pluto', keep: 0.2, flip: true, pal: [[0, [120, 70, 50]], [0.6, [208, 160, 128]], [1, [240, 220, 200]]] },
+  // Makemake: bright (it reflects about 80% of light), a reddish-tan crust of
+  // methane frost, fairly even all over. Never photographed close.
+  sol_makemake: { from: 'sol_ariel', keep: 0, gain: 0.8, pal: [[0, [150, 104, 80]], [0.5, [206, 166, 136]], [1, [240, 222, 204]]] },
   sol_sedna: { from: 'sol_charon', keep: 0, pal: [[0, [80, 22, 14]], [0.6, [170, 66, 42]], [1, [222, 124, 92]]] },
   sol_quaoar: { from: 'sol_triton', keep: 0, flip: true, pal: [[0, [90, 56, 42]], [1, [200, 152, 126]]] },
   sol_leleakuhonua: { from: 'sol_titania', keep: 0, pal: [[0, [130, 104, 96]], [1, [224, 212, 202]]] },
@@ -3523,7 +3527,7 @@ const TYPES = {
   },
   sol_makemake: {
     label: 'Makemake', group: 'SOLAR SYSTEM', pname: 'Makemake', mass: 5.2e-4, rad: 0.112,
-    surf: 'ice', spin: 0.946, opts: { pal: [[0, [150, 96, 70]], [0.6, [208, 160, 128]], [1, [236, 214, 196]]] },
+    surf: 'ice', spin: 0.946, water: 0, opts: { pal: [[0, [150, 96, 70]], [0.6, [208, 160, 128]], [1, [236, 214, 196]]] },
     blurb: 'A reddish dwarf planet of frozen methane in the Kuiper Belt, named after the creator god of Rapa Nui (Easter Island).'
   },
   sol_quaoar: {
@@ -3534,7 +3538,7 @@ const TYPES = {
   },
   sol_gonggong: {
     label: 'Gonggong', group: 'SOLAR SYSTEM', pname: 'Gonggong', mass: 2.9e-4, rad: 0.0965,
-    surf: 'desert', spin: 0.93,
+    surf: 'ice', spin: 0.93, water: 0,
     blurb: 'One of the reddest worlds in the Solar System, on a long, tilted orbit out in the scattered disc.'
   },
   sol_eris: {
