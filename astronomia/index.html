@@ -613,6 +613,240 @@
   @media (prefers-reduced-motion: reduce) {
     .an-boot p, .an-boot::before, .an-boot::after, .an-boot-logo, .an-boot-orrery .orbit, .an-boot-orrery .sun { animation: none; }
   }
+  /* ======================================================================
+     Interface finish: a calm, consistent look for every menu and readout —
+     dark graphite glass, hairline borders, one blue accent for what you can
+     act on or have selected, quiet grey labels, white values in fixed-width
+     figures (so numbers do not jitter as they tick), and no neon glow.
+     Laid over the rules above, so it can be read (or taken out) on its own.
+     ====================================================================== */
+  :root {
+    --accent: #5b9dff;            /* the one accent: selection, focus, "on" */
+    --accent2: #e9edf5;           /* values read as plain bright text */
+    --panel: rgba(13, 15, 21, 0.84);
+    --panel-line: rgba(255, 255, 255, 0.08);
+    --ink: #e9edf5;
+    --ink-dim: #8a93a6;
+    --ink-faint: #5d6576;
+    --fill: rgba(255, 255, 255, 0.045);
+    --fill-hover: rgba(255, 255, 255, 0.085);
+    --line: rgba(255, 255, 255, 0.10);
+    --line-strong: rgba(255, 255, 255, 0.18);
+    --radius: 8px;
+  }
+  body { font-feature-settings: "tnum" 1; }
+
+  .panel {
+    border-radius: 12px;
+    backdrop-filter: blur(16px) saturate(1.1);
+    -webkit-backdrop-filter: blur(16px) saturate(1.1);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 32px rgba(0,0,0,0.45);
+  }
+  .panel-h {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--ink-dim); text-shadow: none;
+    padding: 12px 14px 10px; border-bottom: 1px solid var(--panel-line);
+  }
+
+  button, .btn {
+    font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em;
+    color: var(--ink); background: var(--fill);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 7px 12px;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  button:hover, .btn:hover { background: var(--fill-hover); border-color: var(--line-strong); }
+  button:active { transform: none; background: rgba(255,255,255,0.12); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.on { background: rgba(91,157,255,0.18); border-color: rgba(91,157,255,0.6); color: #fff; }
+  button:disabled { opacity: .35; }
+  button svg { display: block; width: 15px; height: 15px; }
+  button svg + span { margin-left: 6px; }
+  .an-tools button, .an-time > button { display: inline-flex; align-items: center; justify-content: center; }
+
+  /* the wordmark: plain, confident, no rainbow */
+  .an-back {
+    width: 34px; height: 34px; border-radius: 10px; color: var(--ink-dim);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  }
+  .an-back svg { width: 15px; height: 15px; }
+  .an-back:hover { border-color: var(--line-strong); color: var(--ink); }
+  .an-top .an-title {
+    background: none; -webkit-background-clip: border-box; background-clip: border-box;
+    color: var(--ink); filter: none;
+    font-size: 16px; font-weight: 700; letter-spacing: 0.01em;
+  }
+  .an-top .an-title span {
+    margin-left: 6px; padding: 2px 6px; border-radius: 5px; vertical-align: 2px;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--ink-dim); -webkit-text-fill-color: var(--ink-dim);
+    background: var(--fill); border: 1px solid var(--line);
+  }
+
+  /* time controls */
+  .an-time { padding: 6px; gap: 4px; }
+  .an-time > button { min-width: 34px; height: 32px; padding: 0 9px; }
+  #an-play { background: rgba(91,157,255,0.16); border-color: rgba(91,157,255,0.45); }
+  #an-play:hover { background: rgba(91,157,255,0.26); }
+  .an-rate { min-width: 92px; }
+  .an-rate b { font-size: 15px; font-weight: 700; color: var(--ink); }
+  .an-rate span { font-size: 10px; letter-spacing: 0.08em; color: var(--ink-dim); }
+  .an-rate input { border-color: var(--accent); border-radius: 6px; background: rgba(0,0,0,.4); }
+  .an-rate span.capped { color: #f2b25c; }
+  .an-clock {
+    color: var(--ink); font-weight: 600; font-size: 12px; letter-spacing: 0.04em;
+    border-left: 1px solid var(--panel-line); padding: 0 8px 0 12px; min-width: 100px; text-align: left;
+  }
+
+  .an-tools { gap: 4px; padding: 6px; }
+  .an-tools button { height: 32px; padding: 0 11px; }
+  #an-btn-logs.fresh { border-color: #f2b25c; box-shadow: none; color: #f2b25c; }
+  #an-btn-music.off { opacity: .45; text-decoration: none; }
+
+  /* side panels */
+  .an-scroll { padding: 10px; }
+  .an-scroll::-webkit-scrollbar { width: 8px; }
+  .an-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+  .an-group {
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--ink-faint); margin: 16px 4px 6px;
+  }
+  .an-item {
+    gap: 10px; padding: 7px 9px; margin-bottom: 2px;
+    font-size: 13px; font-weight: 500; letter-spacing: 0;
+    background: transparent; border: 1px solid transparent; border-radius: 7px;
+  }
+  .an-item:hover { background: var(--fill-hover); border-color: transparent; }
+  .an-item.armed { background: rgba(91,157,255,0.16); border-color: rgba(91,157,255,0.55); box-shadow: none; }
+  .an-dot { width: 14px; height: 14px; box-shadow: inset -2px -2px 4px rgba(0,0,0,0.45); }
+
+  /* inspector */
+  .an-name-in { font-size: 17px; border-color: transparent; border-radius: 6px; }
+  .an-name-in:hover { background: var(--fill); border-color: var(--line); }
+  .an-name-in:focus { background: rgba(0,0,0,0.3); border-color: var(--accent); box-shadow: none; }
+  .an-type { font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; color: var(--accent); margin-top: 2px; }
+  .an-stats {
+    gap: 0 10px; margin: 12px 0 6px; font-size: 12.5px;
+    border-top: 1px solid var(--panel-line);
+  }
+  .an-stats dt, .an-stats dd { padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.045); }
+  .an-stats dt { color: var(--ink-dim); }
+  .an-stats dd { color: var(--ink); font-weight: 600; }
+
+  .an-field { margin: 14px 0 4px; }
+  .an-field label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; color: var(--ink-dim); margin-bottom: 7px; }
+  .an-field label b, .an-field label .an-pct { font-size: 13px; font-weight: 700; color: var(--ink); text-transform: none; }
+  #an-insp-body .an-field label b { border-bottom: 1px dashed rgba(255,255,255,0.25); }
+  #an-insp-body .an-field label b:hover { color: #fff; border-bottom-color: var(--accent); }
+  .an-type-in { background: rgba(0,0,0,0.35); border-color: var(--accent); border-radius: 5px; }
+  .an-sym { background: var(--fill); border-color: var(--line); }
+  .an-elsel { background: rgba(0,0,0,0.3); border-color: var(--line); border-radius: 7px; }
+  .an-swatches input[type=color] { border-color: var(--line); border-radius: 6px; }
+  .an-sub { color: var(--ink-dim); letter-spacing: 0.09em; font-weight: 700; }
+
+  .an-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.07); }
+  .an-bar i { border-radius: 3px; box-shadow: none; background: linear-gradient(90deg, #3c7be0, #49b98a); }
+  .an-bar i.dying { box-shadow: none; background: linear-gradient(90deg, #8a6440, #c98a48); }
+
+  input[type=range] { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.12); }
+  input[type=range]::-webkit-slider-thumb {
+    width: 14px; height: 14px; background: #fff; border: 0;
+    box-shadow: 0 0 0 3px rgba(91,157,255,0.35), 0 1px 3px rgba(0,0,0,0.5);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 14px; height: 14px; background: #fff; border: 0;
+    box-shadow: 0 0 0 3px rgba(91,157,255,0.35), 0 1px 3px rgba(0,0,0,0.5);
+  }
+  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(91,157,255,0.6); }
+
+  .an-row { gap: 6px; margin-top: 8px; }
+  .an-row button { padding: 8px 6px; font-size: 11.5px; letter-spacing: 0.03em; }
+  .an-vin { background: rgba(0,0,0,0.3); border-color: var(--line); border-radius: var(--radius); font-size: 14px; }
+  .an-vin:focus { border-color: var(--accent); background: rgba(0,0,0,0.4); }
+  .an-danger { border-color: rgba(255,107,107,.28) !important; color: #ff8f8f !important; background: rgba(255,80,80,.06) !important; }
+  .an-danger:hover { background: rgba(255,80,80,.16) !important; border-color: rgba(255,107,107,.55) !important; }
+
+  .an-sec {
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--ink-dim); margin: 20px 0 8px; padding-top: 14px; border-top: 1px solid var(--panel-line);
+  }
+  details.an-more { border-top-color: var(--panel-line); }
+  details.an-more > summary { color: var(--ink-dim); font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; }
+  details.an-more > summary:hover { color: var(--ink); }
+  .an-note { font-size: 12px; line-height: 1.55; color: var(--ink-dim); }
+  .an-note b { color: var(--ink); }
+  .an-toggle { padding: 9px 2px; font-size: 13px; border-bottom-color: var(--panel-line); }
+  .an-toggle small { font-size: 11px; color: var(--ink-dim); }
+  .an-sw { width: 36px; height: 20px; border-radius: 10px; background: rgba(255,255,255,0.12); border: 0; }
+  .an-sw::after { top: 3px; left: 3px; width: 14px; height: 14px; background: #c5cad6; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .an-sw.on { background: var(--accent); border: 0; }
+  .an-sw.on::after { transform: translateX(16px); background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+
+  /* bottom readout */
+  .an-hud {
+    gap: 14px; padding: 8px 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--ink-dim);
+  }
+  .an-hud b { color: var(--ink); font-weight: 700; }
+  .an-scalebar i { border-color: var(--ink-dim); }
+
+  .an-hint { font-size: 12.5px; color: var(--ink-dim); border-radius: 10px; padding: 9px 16px; }
+  .an-hint b { color: var(--ink); }
+  .an-hint kbd {
+    font-size: 11px; font-weight: 700; color: var(--ink);
+    background: var(--fill-hover); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px;
+  }
+
+  /* names in the scene */
+  .an-label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: #cdd5e4; opacity: 0.78; }
+  .an-label.sel { color: #fff; opacity: 1; text-shadow: 0 0 6px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,1); }
+
+  /* menus (Systems, Settings, Help, Log Book) */
+  .an-modal { background: rgba(4, 5, 9, 0.66); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .an-sheet { border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .an-sheet-h { padding: 16px 20px; border-bottom-color: var(--panel-line); }
+  .an-sheet-h h2 { font-size: 18px; font-weight: 700; letter-spacing: 0.005em; text-shadow: none; color: var(--ink); }
+  #an-modal-close { padding: 6px 12px; font-size: 12px; }
+  .an-sheet-b { padding: 18px 20px 22px; }
+  .an-presets { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .an-preset { padding: 13px 14px; background: var(--fill); border: 1px solid var(--line); border-radius: 10px; }
+  .an-preset:hover { background: var(--fill-hover); border-color: rgba(91,157,255,0.55); transform: none; }
+  .an-preset b { font-size: 14px; color: var(--ink); margin-bottom: 4px; }
+  .an-preset span { font-size: 12px; color: var(--ink-dim); line-height: 1.5; }
+  .an-help h3 { font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-dim); margin: 22px 0 10px; }
+  .an-help p, .an-help li { font-size: 13.5px; line-height: 1.65; color: #c3c9d6; }
+  .an-help b { color: var(--ink); }
+  .an-help .an-keys span { color: #c3c9d6; }
+
+  .an-toast {
+    top: 62px; padding: 9px 16px; border-radius: 10px;
+    border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    font-size: 13.5px; font-weight: 600; color: var(--ink);
+  }
+
+  #an-sizetour { background: var(--panel); border-color: var(--line); color: var(--ink); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  #an-sizetour button { background: var(--fill); border-color: var(--line); }
+
+  /* systems: each card reads from the top, whatever its neighbours hold */
+  .an-preset { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+  /* the stats list: one unbroken rule under each row */
+  .an-stats { column-gap: 0; }
+  .an-stats dd { padding-left: 10px; }
+
+  /* the panels sit above the scene's markers (the selection ring, the aim
+     line, the names), so nothing in the world draws over a menu */
+  #an-app { z-index: 5; }
+  .an-label { z-index: 0; }
+  .an-side, .an-top, .an-hud, .an-hint, .an-mob { z-index: 1; }
+  .an-toast { z-index: 2; }
+  .an-modal { z-index: 10; }
+
+  #an-armed-lbl { font-size: 10.5px !important; font-weight: 600; letter-spacing: 0.04em; text-transform: none; color: var(--accent) !important; }
+
+  @media (max-width: 700px) {
+    .an-toast { top: 132px; max-width: calc(100vw - 24px); text-align: center; }
+    .an-top .an-title { font-size: 13px; }
+    .an-hud { font-size: 9.5px; gap: 10px; }
+  }
 </style>
   <script defer src="../analytics.js"></script>
 </head>
@@ -620,12 +854,12 @@
 
 <canvas id="an-canvas"></canvas>
 <svg id="an-overlay">
-  <circle id="an-ret" fill="none" stroke="#ff6fd8" stroke-width="2" stroke-dasharray="13 10" opacity="0.95" style="display:none"/>
-  <circle id="an-sweep" r="34" fill="rgba(139,224,255,0.12)" stroke="#8be0ff" stroke-width="2.5" opacity="0.95" style="display:none"/>
+  <circle id="an-ret" fill="none" stroke="#5b9dff" stroke-width="2" stroke-dasharray="13 10" opacity="0.95" style="display:none"/>
+  <circle id="an-sweep" r="34" fill="rgba(91,157,255,0.10)" stroke="#5b9dff" stroke-width="2.5" opacity="0.95" style="display:none"/>
   <g id="an-aim" style="display:none">
-    <line id="an-aim-line" stroke="#ff6fd8" stroke-width="2" stroke-dasharray="6 5"/>
-    <circle id="an-aim-dot" r="5" fill="none" stroke="#ff6fd8" stroke-width="2"/>
-    <text id="an-aim-txt" fill="#ffd166" font-family="Calibri, Carlito, sans-serif" font-size="11" font-weight="700"></text>
+    <line id="an-aim-line" stroke="#5b9dff" stroke-width="2" stroke-dasharray="6 5"/>
+    <circle id="an-aim-dot" r="5" fill="none" stroke="#5b9dff" stroke-width="2"/>
+    <text id="an-aim-txt" fill="#e9edf5" font-family="Calibri, Carlito, sans-serif" font-size="11" font-weight="700"></text>
   </g>
 </svg>
 <div id="an-vignette"></div>
@@ -635,24 +869,24 @@
 
   <div class="an-top">
     <div class="an-brand">
-      <a class="an-back" href="../" title="Back to CuriousScout" aria-label="Back to CuriousScout">&#9664;</a>
+      <a class="an-back" href="../" title="Back to CuriousScout" aria-label="Back to CuriousScout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
       <div class="an-title">AstroNomia <span>Next Gen 2.0.0</span></div>
     </div>
 
     <div class="an-time panel">
-      <button id="an-play" title="Play / pause (Space)">&#9654;</button>
-      <button id="an-slower" title="Slower (,)">&laquo;</button>
+      <button id="an-play" title="Play / pause (Space)" aria-label="Play or pause"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
+      <button id="an-slower" title="Slower (,)" aria-label="Slower"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/></svg></button>
       <div class="an-rate" id="an-rate" title="Click to type any speed — e.g. 1e-24 sec, 5 minutes, 100 years"><b id="an-rate-val">1</b><span id="an-rate-unit">days / sec</span><input id="an-rate-in" type="text" spellcheck="false" autocomplete="off" aria-label="Time speed"></div>
-      <button id="an-faster" title="Faster (.)">&raquo;</button>
+      <button id="an-faster" title="Faster (.)" aria-label="Faster"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
       <div class="an-clock" id="an-clock">Y 0<br>D 0</div>
     </div>
 
     <div class="an-tools panel">
-      <button id="an-btn-systems" title="Load a ready-made system">&#9733; <span>Systems</span></button>
-      <button id="an-btn-settings" title="Simulation settings">&#9881; <span>Settings</span></button>
-      <button id="an-btn-music" title="Music: Synth &mdash; click for Organ (M)">&#9835;</button>
-      <button id="an-btn-logs" title="Log Book: the Archivist’s logs, found as things happen">&#128214;</button>
-      <button id="an-btn-help" title="How to play">?</button>
+      <button id="an-btn-systems" title="Load a ready-made system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-20 12 12)"/></svg><span>Systems</span></button>
+      <button id="an-btn-settings" title="Simulation settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button>
+      <button id="an-btn-music" title="Music: Synth &mdash; click for Organ (M)" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></button>
+      <button id="an-btn-logs" title="Log Book: the Archivist’s logs, found as things happen" aria-label="Log Book"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v15H5.5A1.5 1.5 0 0 0 4 20.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v15h5.5a1.5 1.5 0 0 1 1.5 1.5z"/></svg></button>
+      <button id="an-btn-help" title="How to play" aria-label="How to play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg></button>
     </div>
   </div>
 
@@ -690,7 +924,7 @@
     <div class="an-sheet">
       <div class="an-sheet-h">
         <h2 id="an-modal-title">Systems</h2>
-        <button id="an-modal-close">CLOSE</button>
+        <button id="an-modal-close">Close</button>
       </div>
       <div class="an-sheet-b" id="an-modal-body"></div>
     </div>
@@ -726,6 +960,8 @@
 
 /* ---------------------------------------------------------------- constants */
 
+const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>';
 const G = 0.0029752;             // Gm^3 / (M⊕ · day^2)
 const R_EARTH = 0.006371;        // Earth radius in Gm
 const M_SUN = 332946;            // Solar mass in M⊕
@@ -19470,7 +19706,7 @@ function setRate(r) {
 
 function togglePlay() {
   sim.running = !sim.running;
-  $('an-play').innerHTML = sim.running ? '&#10074;&#10074;' : '&#9654;';
+  $('an-play').innerHTML = sim.running ? ICON_PAUSE : ICON_PLAY;
   if (sim.running) computeAccel();
 }
 
@@ -22003,7 +22239,7 @@ function loadPreset(p) {
   clearTrails();
   refreshStarCache();
   updateTemperatures();
-  $('an-play').innerHTML = sim.running ? '&#10074;&#10074;' : '&#9654;';
+  $('an-play').innerHTML = sim.running ? ICON_PAUSE : ICON_PLAY;
   $('an-hud-bodies').textContent = sim.bodies.length;
   toast(p.name);
 }
