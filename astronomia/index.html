@@ -8180,6 +8180,17 @@ function rocheLimit(P, s) {
  */
 
 const STRIP_SHARE = 0.55;    // fraction of its own mass a body can shed before it breaks up
+/* A world being torn apart is drawn out longer and longer as it goes, until it
+   is twice as stretched as Haumea — the most stretched world we know, about
+   2,322 km long and 1,026 km across, 2.26 to 1 — and then it bursts. So at the
+   end it is 4.5 times as long as it is wide (in the drawn stretch, which keeps
+   the volume: e is how much longer it gets along the pull, and it gets
+   1/sqrt(1+e) thinner across, so the ratio is (1+e)^1.5). */
+const HAUMEA_RATIO = 2322 / 1026;
+const TEAR_RATIO = 2 * HAUMEA_RATIO;
+const TEAR_STRETCH = Math.pow(TEAR_RATIO, 2 / 3) - 1;
+const SHARD_SHARE = 0.35;    // of the matter torn off, how much flies off as asteroids rather than ring dust
+const SHARD_MAX = 14;        // asteroids one world may shed before it bursts
 const TIDE_T_MAX = 32000;    // K — how hot tidal kneading alone can drive a core
 const TIDE_COOL = 0.006;     // per day, how fast the extra heat leaks away again
 
@@ -8261,6 +8272,12 @@ function updateTides(dt) {
       s.coreT += (ceiling - s.coreT) * clamp(0.05 * bestX * dt, 0, 0.6);
     }
 
+    /* ---- how far through being torn apart it is, 0..1: by how much of itself
+       it has lost, or by how deep it has fallen, whichever is further on. */
+    s.tear = immune ? 0 : Math.max(clamp(s.stripped / Math.max(s.m0 * STRIP_SHARE, 1e-12), 0, 1),
+      smoothstep(clamp((bestX - 0.5) / 0.47, 0, 1)));
+    if (best) s.tearHost = best;       // (what it is being drawn out towards, even on a swing back out)
+
     if (!best || immune || !settings.strip) continue;
 
     /* ---- strip. Nothing at all right at the edge, everything at the bottom. */
@@ -8276,6 +8293,15 @@ function updateTides(dt) {
       // Release the dust in bursts rather than one grain per step, so a handful
       // of particles carries a visible amount of matter instead of nothing.
       if (s.stripPending > s.m0 * 0.02) {
+        /* Some of it comes away as solid rock — asteroids flung off the two
+           stretched tips, the one facing what pulls it and the one facing away
+           — and the rest as dust laid into a ring. */
+        if ((s.shards || 0) < SHARD_MAX && freeSlots() > 40) {
+          const rock = s.stripPending * SHARD_SHARE;
+          shardQueue.push({ s, P: best, m: rock });
+          s.stripPending -= rock;
+          s.shards = (s.shards || 0) + 2;
+        }
         const put = ringEjecta(s.p, s.v, best, 40, s.stripPending, 0.10,
           [255, 228, 196], [150, 138, 128]);
         s.stripPending -= put;
@@ -8286,14 +8312,52 @@ function updateTides(dt) {
       }
     }
 
-    // Down to a stub, or right down on the primary: it finally comes apart.
-    if (s.stripped >= s.m0 * STRIP_SHARE || bestX > 0.97) {
-      if (!doomed) { doomed = s; doomedP = best; doomedD = bestD; }
-    }
+    /* Down to a stub, or right down on the primary: it is as torn as it gets.
+       It bursts once it has been SEEN stretched all the way out (see
+       tidalStretch), so the stretch is never skipped at a fast time rate —
+       or straight away if it is not being drawn at all. */
+    if (s.tear >= 1 && s.burstReady && !doomed) { doomed = s; doomedP = best; doomedD = bestD; }
   }
+
+  // the asteroids torn off this step, now that the walk over the bodies is done
+  while (shardQueue.length) throwShards(shardQueue.pop());
 
   // One break-up per step is plenty — each one spends particles and body slots.
   if (doomed) tidalDisrupt(doomed, doomedP, doomedD);
+}
+
+const shardQueue = [];
+/** Two asteroids flung off the tips of a world being torn: one from the end
+    facing what pulls it, falling in ahead, one from the far end, left behind. */
+function throwShards({ s, P, m }) {
+  if (!s.alive || !P.alive || !(m > 0) || freeSlots() < 2) { if (s.alive) s.stripPending += m; return; }
+  const axis = P.p.clone().sub(s.p).normalize();
+  const reach = visRadius(s) * Math.max(1 + (s.stretch || 0), 1);
+  /* Fast enough to get clear for good: past its escape speed, and (since every
+     world here is drawn far larger than life, and it is the drawn size they
+     have to clear) at least a few per cent of its speed round what tears it,
+     so each one goes off on an orbit of its own instead of falling straight back. */
+  const vOrb = s.v.clone().sub(P.v).length();
+  const vEsc = Math.max(Math.sqrt(2 * G * settings.gravity * s.m / Math.max(s.r, 1e-9)), vOrb * 0.15);
+  const made = [];
+  for (const side of [1, -1]) {
+    const fm = m / 2;
+    const side3 = new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(0.25);
+    const dir = axis.clone().multiplyScalar(side).add(side3).normalize();
+    made.push(makeBody('asteroid', s.p.clone().addScaledVector(dir, reach * 1.15),
+      s.v.clone().addScaledVector(dir, vEsc * rnd(1.05, 1.4)),
+      { mass: fm, name: 'Shard', rubble: true, coreT: s.coreT,
+        r: fragR(trueRadius('asteroid', fm) * (s.rFactor > 0 ? s.rFactor : 1)) }));
+  }
+  // what flies off one way pushes the world the other: no momentum from nowhere
+  let tot = 0;
+  for (const f of made) tot += f.m;
+  conserveMomentum(made, s.v.clone().multiplyScalar(tot));
+  /* They start right at its surface, and they go round on orbits so like its
+     own that they cross its path again a few days later: they would only fall
+     back in. So for a year they pass by (and through) the world they came off
+     rather than landing on it again: long enough to see it burst. */
+  markEmerging(made, ++emergeSeq, s, sim.time + Math.max(365.25, 8 * reach / Math.max(vEsc, 1e-9)));
 }
 
 function tidalDisrupt(s, P, d) {
@@ -8301,27 +8365,27 @@ function tidalDisrupt(s, P, d) {
   const frags = Math.min(clamp(Math.round(7 + Math.random() * 7), 6, 14), freeSlots());
   if (frags < 3) return;                       // no room: leave the moon intact
 
-  // Most of a shredded moon becomes ring material, laid onto its own orbit.
-  const dust = ringEjecta(s.p, s.v, P, 560, s.m * 0.55, 0.4, [232, 240, 255], [126, 122, 116]);
+  /* Stretched as far as it can go, it bursts: a flash, a cloud of dust laid
+     into a ring on its orbit, and the rest of it flung out as asteroids, most
+     of them off the two long ends, where the tide was pulling hardest. */
+  const dust = ringEjecta(s.p, s.v, P, 560, s.m * 0.45, 0.4, [232, 240, 255], [126, 122, 116]);
   const each = (s.m - dust) / frags;
-  const orbitDir = s.v.clone().sub(P.v);
-  const speed = orbitDir.length();
+  const axis = P.p.clone().sub(s.p).normalize();
+  const len = visRadius(s) * Math.max(1 + (s.stretch || 0), 1);
+  const vEsc = Math.max(Math.sqrt(2 * G * settings.gravity * s.m / Math.max(s.r, 1e-9)),
+    s.v.clone().sub(P.v).length() * 0.12);     // (see throwShards)
   const made = [];
   for (let i = 0; i < frags; i++) {
     if (sim.bodies.length >= MAX_BODIES) break;
-    // spread the fragments along the orbit so they stretch into an arc
-    const along = (i / frags - 0.5) * 0.6;
-    const radial = s.p.clone().sub(P.p).normalize();
-    const tang = orbitDir.clone().normalize();
-    const pos = s.p.clone()
-      .addScaledVector(tang, d * along)
-      .addScaledVector(radial, visRadius(s) * rnd(-2, 2));
-    const vel = P.v.clone()
-      .addScaledVector(tang, speed * rnd(0.97, 1.03))
-      .addScaledVector(radial, speed * rnd(-0.02, 0.02));
+    // from all along the stretched body, end to end
+    const at = (i + 0.5) / frags * 2 - 1;
+    const out = new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize()
+      .addScaledVector(axis, at * 1.6).normalize();
+    const pos = s.p.clone().addScaledVector(axis, len * at).addScaledVector(out, visRadius(s) * 0.4);
+    const vel = s.v.clone().addScaledVector(out, vEsc * rnd(1.1, 1.8));
     // Fragments carry the heat the parent body built up on its way in.
     const fm = Math.max(each, 1e-7);
-    const ft = each > 0.004 ? 'moon' : 'asteroid';
+    const ft = 'asteroid';
     made.push(makeBody(ft, pos, vel,
       { mass: fm, name: 'Ring frag', rubble: true, coreT: s.coreT,
         // Chips off a loose body are loose too — see spawnDebris.
@@ -8331,8 +8395,11 @@ function tidalDisrupt(s, P, d) {
   let tot = 0;
   for (const f of made) tot += f.m;
   conserveMomentum(made, s.v.clone().multiplyScalar(tot));
-  fx.flash(s.p, visRadius(s) * 5, [255, 240, 220], 0.8);
-  toast(s.name + ' was torn apart by ' + P.name + '’s tides');
+  // born overlapping one another: they fly apart before they may merge again
+  markEmerging(made, ++emergeSeq, null, sim.time + 8 * len / Math.max(vEsc, 1e-9));
+  fx.flash(s.p, len * 4, [255, 236, 210], 1.0);
+  fx.flash(s.p, len * 9, [255, 170, 110], 0.8);
+  toast(s.name + ' was stretched until it burst, torn apart by ' + P.name + '’s tides');
   if (sim.selected === s) select(null);
   removeBody(s);
   s.disrupted = true;
@@ -8773,6 +8840,19 @@ function tidalStretch(b, px) {
     // planet to change shape (and it is being buried, not pulled).
     if (b.sink) e = 0;
   }
+  /* A world being torn apart is pulled out far past that, longer the more of it
+     has gone, towards what is tearing it: all the way to twice Haumea's
+     stretch, when it bursts (see TEAR_STRETCH). */
+  const drawn = b.kind === 'body' && land.b !== b && px > 2;
+  const tp = b.tidePrimary || b.tearHost;
+  if (drawn && b.tear > 0 && tp && tp.alive && !b.sink) {
+    const eT = TEAR_STRETCH * Math.min(b.tear, 1);
+    if (eT > e) { e = eT; _tsBest.subVectors(tp.p, b.p); }
+  }
+  // (while it is not drawn there is nothing to wait for before it bursts; and
+  // it never waits more than a couple of seconds for the drawing to catch up)
+  b.tearFrames = b.tear >= 1 ? (b.tearFrames || 0) + 1 : 0;
+  b.burstReady = b.tear >= 1 && (!drawn || (b.stretch || 0) >= TEAR_STRETCH * 0.97 || b.tearFrames > 150);
   // ease in and out, so a body sweeping past does not snap between shapes
   b.stretch = lerp(b.stretch || 0, e, 0.25);
   if (b.stretch < 0.002) {
