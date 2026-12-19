@@ -16914,7 +16914,7 @@ function refreshStarCache() {
 
 /* -------------------------------------------------------------- lava lakes */
 /*
- * A hot world has lava lying open on it: lakes in its lowest ground, and thin
+ * A hot world (above 70 °C on average) has lava lying open on it: lakes in its lowest ground, and thin
  * glowing rivers and cracks between them, the way Io looks and the way the
  * young Earth did. Lava glows by its own heat, so it shines day and night, but
  * by day sunlight swamps it; on the night side it is all you can see, a world
@@ -16929,6 +16929,14 @@ function refreshStarCache() {
 function lavaHeat(b, def, impact) {
   if (b.kind !== 'body' || def.star || def.craft || GASSY_SURF.has(def.surf)) return 0;
   if ((b.water || 0) > 0.05 && !b.magmaOcean) return 0;      // under a sea, it would be steam and pillow rock
+  /* None at all on a world whose average surface temperature (the inspector's
+     Surface temp) is 70 °C or less; they fade in over the next 20 degrees. */
+  const warm = smoothstep(clamp((b.temp - LAVA_MIN_T) / 20, 0, 1));
+  if (!(warm > 0)) return 0;
+  return warm * lavaHeatOf(b, def, impact);
+}
+const LAVA_MIN_T = 273.15 + 70;     // K: 70 °C
+function lavaHeatOf(b, def, impact) {
   const own = def.glowHot || 0;
   const sun = clamp((b.temp - 650) / 900, 0, 1);
   const hit = clamp(impact * 3.3, 0, 1);
