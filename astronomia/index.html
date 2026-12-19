@@ -9255,7 +9255,11 @@ function worldPerPixel(dist) {
 
 function initScene() {
   canvasEl = document.getElementById('an-canvas');
-  renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: (window.devicePixelRatio || 1) < 1.5, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+  /* Smoothed edges everywhere but on a phone or TV: a computer's graphics can
+     afford it even on a sharp screen, and without it every planet's rim and
+     orbit line is a staircase whenever the picture is drawn at page resolution. */
+  const small = /Mobi|Android|iPhone|iPad|SMART-?TV|SmartTV|Tizen|webOS|CrKey|Roku/i.test(navigator.userAgent || '');
+  renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: !small || (window.devicePixelRatio || 1) < 1.5, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x03030a, 1);
   renderer.outputEncoding = THREE.sRGBEncoding;
 
@@ -9520,7 +9524,11 @@ function surfaceTexture(type, seed, later) {
     const small = def.group === 'MOONS & DEBRIS' || def.lumpy;
     const fine = def.surf === 'star';
     const photo = photoFor(type);
-    const W = photo ? Math.max(def.texW || 0, photo.width >= 1024 ? 1024 : 512) : def.texW || (small ? 256 : fine ? 1024 : 512), H = W / 2;
+    /* An Earth-like world is coloured from the Earth's 1024-wide picture (see
+       earthLandColour), so it is painted at that size too, or half the detail
+       of the real ground is thrown away and its surface reads soft up close. */
+    const earthy = def.surf === 'terran' && EARTH_PHOTO.ready;
+    const W = photo ? Math.max(def.texW || 0, photo.width >= 1024 ? 1024 : 512) : def.texW || (small ? 256 : fine || earthy ? 1024 : 512), H = W / 2;
     const cv = newCanvas(W, H);
     const rng = mulberry32(hashStr(key));
     const opts = Object.assign({ temp: def.temp, spots: def.spots }, def.opts || {});
@@ -16419,7 +16427,15 @@ const FPS_KEY = 'astronomia.fps';
 const FPS_CAPS = ['auto', 30, 60, 120, 'max'];
 const PERF = { scale: 1, acc: 0, n: 0, calm: 0, tried: 0, hold: 0, ceil: 1, ceilHold: 0, justUp: 0, downFails: 0, upFails: 0,
                hz: 60, reads: [], gaps: new Float64Array(240), gi: 0, gn: 0, lastCb: 0, lastDraw: 0, cap: 'auto' };
-const PERF_MIN_DPR = 0.6;   // never draw coarser than this many pixels per CSS pixel
+/* Never draw coarser than one pixel for each pixel of the page: below that the
+   picture goes visibly blocky, which costs more than a few frames do. So on an
+   ordinary screen smooth mode never blurs anything, and on a sharp (high-DPI)
+   one it only ever steps down as far as ordinary sharpness. */
+const PERF_MIN_DPR = 1;
+/* ...and it only chases a steady 60 frames a second. On a 120 or 144 Hz screen
+   the game rarely keeps up with every refresh, and giving up sharpness to try
+   is the wrong trade: 60 is smooth, a blurred picture is not. */
+const PERF_SMOOTH_FPS = 60;
 const SCREEN_RATES = [24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 360];
 try { const c = localStorage.getItem(FPS_KEY); if (c) PERF.cap = /^\d+$/.test(c) ? +c : c; } catch (e) {}
 if (!FPS_CAPS.includes(PERF.cap)) PERF.cap = 'auto';
@@ -16470,7 +16486,7 @@ function perfTick(dt) {
   if (PERF.justUp > 0) PERF.justUp--;
   if (PERF.ceilHold > 0 && --PERF.ceilHold === 0) PERF.ceil = 1;
   if (PERF.hold > 0) { PERF.hold--; return; }
-  const want = fpsTarget();
+  const want = Math.min(fpsTarget(), PERF_SMOOTH_FPS);
   const base = Math.min(window.devicePixelRatio || 1, 2);
   if (PERF.tried) {                               // did the last step down help?
     if (avg > PERF.tried * 0.9) {
@@ -16732,8 +16748,9 @@ function resize() {
   VIEW.w = w; VIEW.h = h;
   // Movie mode draws half as many pixels again in each direction and never
   // steps down: a sharper picture, paid for in frame rate.
-  VIEW.dpr = settings.movie ? Math.min(Math.min(window.devicePixelRatio || 1, 2) * 1.5, 3)
-    : Math.min(window.devicePixelRatio || 1, 2) * (settings.smooth ? PERF.scale : 1);
+  const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+  VIEW.dpr = settings.movie ? Math.min(baseDpr * 1.5, 3)
+    : Math.max(baseDpr * (settings.smooth ? PERF.scale : 1), Math.min(PERF_MIN_DPR, baseDpr));
   renderer.setPixelRatio(VIEW.dpr);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -19820,7 +19837,7 @@ function openSettings() {
     tgl('st-lens', 'Gravitational lensing', 'Bend light around black holes. Costs a little performance.') +
     '<div class="an-toggle"><div>Frame rate<small id="st-fps-d"></small></div><div class="an-row" style="margin:0;flex:none">' +
     FPS_CAPS.map(c => '<button id="st-fps-' + c + '" style="padding:6px 7px">' + String(c).toUpperCase() + '</button>').join('') + '</div></div>' +
-    tgl('st-smooth', 'Smooth mode', 'If the game can\u2019t keep up with the frame rate, it draws at a slightly lower resolution until it can. Turn off for the sharpest picture.') +
+    tgl('st-smooth', 'Smooth mode', 'On a sharp (high-DPI) screen, if the game can\u2019t keep up 60 frames a second it draws at ordinary sharpness until it can. It never draws coarser than the screen itself.') +
     tgl('st-grid', 'Placement grid', 'Show a measuring grid on the drop plane whenever something is armed.') +
     tgl('st-snap', 'Snap to the grid', 'Drop points land exactly on grid intersections, for laying things out neatly.') +
 
