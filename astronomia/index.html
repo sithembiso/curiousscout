@@ -8981,7 +8981,9 @@ function updateTemperatures() {
     // a world being kneaded hard glows on its own even out in the dark.
     const excess = Math.max(0, (b.coreT || 0) - baseCoreT(def, b.m));
     const inner = excess > 0 ? Math.pow(excess, 0.75) * 1.1 : 0;
-    b.temp = Math.max(eq, floor, inner);
+    // (what it would be with no fresh impact on it: lava lakes go by this, not by a hit's heat)
+    b.tempBase = Math.max(eq, floor, inner);
+    b.temp = Math.max(b.tempBase, hueTemp(b, b.tempBase));
     iceOrOcean(b);
   }
 }
@@ -17253,6 +17255,30 @@ const IMPACT_HUE = [
   [0.87, [142, 156, 224]],   // periwinkle
   [1.00, [142, 156, 224]]
 ];
+/* ...and the colour IS the heat: each one is the temperature rock glows that
+   colour at, so the surface temperature (and everything that follows from it:
+   seas, ice, life, terraforming) cools with it. In °C. */
+const IMPACT_HUE_C = [
+  [0.00, 1150],   // yellow-orange
+  [0.14, 1000],   // orange
+  [0.28, 870],    // blood orange
+  [0.42, 730],    // red
+  [0.57, 560],    // velvet
+  [0.72, 400],    // maroon
+  [0.87, 120],    // periwinkle
+];
+const IMPACT_HUE_K = IMPACT_HUE_C.map(([x, c]) => [x, [c + 273.15, 0, 0]]);
+/** How hot a fresh impact keeps a world's surface right now, in kelvin (0 if not at all). */
+function hueTemp(b, base) {
+  const H = b.hue;
+  if (!H) return 0;
+  const k = clamp(H.t / H.dur, 0, 1);
+  // the last stretch, as the colour fades back to the ground's own, cools back to the world's own temperature
+  const T = k < 0.87 ? ramp(IMPACT_HUE_K, k)[0]
+    : lerp(120 + 273.15, base, smoothstep((k - 0.87) / 0.13));
+  // a faint tint (a small impactor) only warms it part of the way
+  return base + (T - base) * H.s;
+}
 const HUE_DAYS = 0.4;          // × (impact speed in km/s)^1.5: days to cool right down (10 km/s: 13 days, 30: 66)
 const _hueC = new THREE.Color();
 
@@ -17334,14 +17360,15 @@ function lavaHeat(b, def, impact) {
   if ((b.water || 0) > 0.05 && !b.magmaOcean) return 0;      // under a sea, it would be steam and pillow rock
   /* None at all on a world whose average surface temperature (the inspector's
      Surface temp) is 70 °C or less; they fade in over the next 20 degrees. */
-  const warm = smoothstep(clamp((b.temp - LAVA_MIN_T) / 20, 0, 1));
+  const T = b.tempBase != null ? b.tempBase : b.temp;
+  const warm = smoothstep(clamp((T - LAVA_MIN_T) / 20, 0, 1));
   if (!(warm > 0)) return 0;
   return warm * lavaHeatOf(b, def, impact);
 }
 const LAVA_MIN_T = 273.15 + 70;     // K: 70 °C
 function lavaHeatOf(b, def, impact) {
   const own = def.glowHot || 0;
-  const sun = clamp((b.temp - 650) / 900, 0, 1);
+  const sun = clamp(((b.tempBase != null ? b.tempBase : b.temp) - 650) / 900, 0, 1);
   const tide = clamp(((b.coreT || 0) - baseCoreT(def, b.m)) / 4000, 0, 1);
   return Math.max(own, sun, tide);
 }
