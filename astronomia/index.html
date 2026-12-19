@@ -3592,7 +3592,7 @@ const TYPES = {
   protostar: {
     label: 'Protostar + Disc', group: 'DISCS & GALAXIES', mass: 0.9 * M_SUN, rad: 2.4 * R_SUN,
     surf: 'star', temp: 4200, star: true, spin: 8, spots: 18, disc: true, opts: { warm: 0.55 },
-    blurb: 'A star still being born, wrapped in the flat disc of gas and dust it is feeding from. Wait, and the disc will clump together into planets — which is exactly how our own Solar System was made.'
+    blurb: 'A star still being born, wrapped in the flat disc of gas and dust it is feeding from. Its disc is crowded with a thousand protoplanets on crossing orbits: start time and watch them smash into each other and grow into planets, which is exactly how our own Solar System was made.'
   },
   galaxy: {
     label: 'Galaxy', group: 'DISCS & GALAXIES', mass: 4.3e6 * M_SUN, rad: 0,
@@ -5221,7 +5221,7 @@ function meltAll(a) {
   a.lifePeak = Math.max(a.lifePeak || 0, a.terra || 0);
   if ((a.terra || 0) > 0.01 || lifeLikelihood(a) > 0.05) a.extinct = true;
   a.terra = 0; a.terraOn = false; a.lifeHit = 0;
-  if (first && !a.rubble) setTimeout(() => { if (a.alive) toast(a.name + ' has melted into a magma ocean' +
+  if (first && !a.rubble && !a.proto) setTimeout(() => { if (a.alive) toast(a.name + ' has melted into a magma ocean' +
     (lived ? ': its seas have boiled away and nothing is left alive' : '')); }, 3200);
 }
 function magmaOcean(b) {
@@ -5686,9 +5686,11 @@ function merge(a, b, vImp, vEsc, mark) {
   blowOffAir(a, heat, com, vel, vEsc);
   if (a.impactHeat >= 0.5) meltAll(a);
   fx.flash(com, visRadius(a) * 4, [255, 210, 150], 0.7);
-  toast(note + (clumped > 0 ? ' — knots of it flew off' : '') +
+  // (a thousand protoplanets crash all the time: only a change worth telling gets told)
+  if (!(a.proto && b.proto) || ev) toast(note + (clumped > 0 ? ' — knots of it flew off' : '') +
     (brought > 0.02 ? ' — and its water with it' : ''));
   removeBody(b);
+  if (a.proto) regrowProto(a);
 }
 
 function shatter(a, b, vImp) {
@@ -11926,7 +11928,8 @@ function buildClump(b, grp) {
 function updateClumps(simDt) {
   for (let i = sim.bodies.length - 1; i >= 0; i--) {
     const b = sim.bodies[i];
-    if (!b.alive || b.kind !== 'gas') continue;
+    // (a burst further up the list can remove several at once, leaving i past the end)
+    if (!b || !b.alive || b.kind !== 'gas') continue;
 
     b.clumpAge = (b.clumpAge || 0) + simDt;
     if (TYPES[b.type].plasma) {
@@ -14300,11 +14303,98 @@ function makeDisc(host, o) {
   // Where the next few planets will form, and the lanes of those already made.
   d.plan = Array.isArray(o.plan) ? o.plan.slice(0, DISC_PLAN) : [];
   d.lanes = Array.isArray(o.lanes) ? o.lanes.slice() : [];
-  while (d.plan.length < DISC_PLAN) d.plan.push(discPickR(d));
+  d.swarm = !!o.swarm;
+  if (!d.swarm) while (d.plan.length < DISC_PLAN) d.plan.push(discPickR(d));
   buildDiscVisual(d);
   discs.push(d);
   host.disc = d;
+  // a new disc is born full of protoplanets (a saved one brings its own back with it)
+  if (!o.noSwarm && !o.swarm) seedSwarm(d);
   return d;
+}
+
+/*
+ * The disc is full of worlds in the making. Planets are not condensed out whole:
+ * dust sticks into pebbles, pebbles into planetesimals, and those into a
+ * thousand or so protoplanets, Moon- to Mars-sized, on orbits just oval and
+ * just tilted enough to cross. For the next stretch they smash into each other
+ * over and over, and every crash leaves fewer, bigger worlds, until a handful
+ * of planets have swept their lanes clear. That is how ours was built: Earth
+ * is what is left of dozens of them, the Moon of the last big crash.
+ *
+ * So a new disc starts with PROTO_COUNT of them sharing most of its solid
+ * material (more of it per world past the ice line, where ice builds too), and
+ * the game's own gravity and collisions do the rest. The orange-red dust stays,
+ * lit by the young star, with lanes swept dark where the biggest of them orbit.
+ */
+const PROTO_COUNT = 1000;
+const PROTO_SHARE = 0.75;       // of the disc's mass, how much is already in protoplanets
+const PROTO_SOLID = 0.5;        // M⊕: grown this big, a protoplanet is a solid world (it can shatter, and be torn)
+
+function seedSwarm(d) {
+  const host = d.host;
+  const n = Math.min(PROTO_COUNT, freeSlots() - 40);
+  if (n < 20) return;
+  d.swarm = true; d.plan = []; d.lanes = [];
+  const ice = iceLineOf(host);
+  // where each one goes, and how heavy it is for its place
+  const rIn = d.rIn, rOut = Math.min(d.rOut, Math.max(d.rIn * 6, 36 * AU));
+  const spots = [];
+  let wsum = 0;
+  for (let i = 0; i < n; i++) {
+    const r = rIn * Math.pow(rOut / rIn, Math.pow(Math.random(), 1.25));
+    const w = (r < ice ? 1 : 3.5) * Math.exp(rnd(-0.9, 0.9));
+    spots.push([r, w]); wsum += w;
+  }
+  const total = d.mass * PROTO_SHARE;
+  const made = [];
+  for (const [r, w] of spots) {
+    const m = total * w / wsum;
+    const ang = Math.random() * TAU;
+    const dir = d.u.clone().multiplyScalar(Math.cos(ang)).addScaledVector(d.w, Math.sin(ang));
+    const tan = d.u.clone().multiplyScalar(-Math.sin(ang)).addScaledVector(d.w, Math.cos(ang));
+    // just tilted and just oval enough that their paths cross
+    tan.applyAxisAngle(dir, rnd(-0.05, 0.05)).normalize();
+    const e = Math.pow(Math.random(), 1.5) * 0.16;
+    const vc = Math.sqrt(G * settings.gravity * (host.m + m) / r);
+    const vel = host.v.clone().addScaledVector(tan, vc * (1 + rnd(-e, e))).addScaledVector(dir, vc * rnd(-e, e));
+    const type = protoType(m, r < ice);
+    const b = makeBody(type, host.p.clone().addScaledVector(dir, r), vel,
+      { mass: m, name: 'Protoplanet ' + sim.nextId, rubble: m < PROTO_SOLID });
+    b.proto = true; b.protoIce = r >= ice;
+    made.push(b);
+  }
+  d.mass -= total;
+  d.m0 = d.mass;                  // the dust left is the dust shown: it keeps its full glow
+  d.protoM = total / n;
+  toast(host.name + '’s disc is crowded with ' + made.length.toLocaleString() + ' protoplanets');
+}
+
+/** The kind of world a protoplanet is at its mass: the same one every time. */
+function protoType(m, insideIce) {
+  if (m >= 60) return 'gas_giant';
+  if (m >= 8) return 'ice_giant';
+  if (insideIce) {
+    if (m >= 2.5) return 'super_earth';
+    if (m >= 0.6) return 'terrestrial';
+    if (m >= 0.2) return 'desert_world';
+    return 'moon';
+  }
+  if (m >= 1.2) return 'ice_world';
+  return 'dwarf_planet';
+}
+
+/** A protoplanet that has grown into a different kind of world becomes one. */
+function regrowProto(a) {
+  if (!a.proto || !a.alive || TYPES[a.type].star) return;
+  if (a.m >= PROTO_SOLID && a.rubble) { a.rubble = false; a.disrupted = false; }
+  const want = protoType(a.m, !a.protoIce);
+  if (want === a.type) return;
+  const r = a.r;
+  a.type = want;
+  a.r = natRadius(a);
+  if (!(a.r > 0)) a.r = r;
+  refreshVisual(a);
 }
 
 /** A flared annulus of dust, hot and bright inside, cold and dark at the rim. */
@@ -14504,6 +14594,93 @@ function condenseFromDisc(d) {
   return true;
 }
 
+/*
+ * Protoplanets crash. On the real scale two of them have to hit almost head-on,
+ * and it takes a few hundred thousand years of near misses for a disc to grind
+ * itself down to planets. To watch it happen, the game uses the shortcut planet
+ * formation models use: two that pass inside a couple of their Hill spheres
+ * (where each one's own gravity outpulls the star's) are drawn together and
+ * collide. The crash itself is an ordinary one: a flash, a scar, the two
+ * becoming one bigger world, momentum kept.
+ *
+ * Checked once a frame, working outward through them sorted by distance from
+ * the star, so only neighbours are ever compared.
+ */
+const PROTO_REACH = 2.5;        // × the sum of the two Hill radii
+
+function swarmCrashes(d) {
+  const host = d.host;
+  const list = [];
+  for (const b of sim.bodies) {
+    if (!b.proto || !b.alive || b.sink) continue;
+    const r = b.p.distanceTo(host.p);
+    if (!(r > 0)) continue;
+    list.push([r, b, r * Math.cbrt(b.m / (3 * host.m))]);
+  }
+  if (list.length < 2) return;
+  list.sort((x, y) => x[0] - y[0]);
+  let maxHill = 0;
+  for (const e of list) if (e[2] > maxHill) maxHill = e[2];
+  const gone = new Set();
+  for (let i = 0; i < list.length; i++) {
+    const [ri, a, ha] = list[i];
+    if (gone.has(a)) continue;
+    for (let j = i + 1; j < list.length; j++) {
+      const [rj, b, hb] = list[j];
+      if (rj - ri > PROTO_REACH * (ha + maxHill)) break;    // everything further out is further away still
+      if (gone.has(b)) continue;
+      const reach = PROTO_REACH * (ha + hb);
+      if (a.p.distanceToSquared(b.p) > reach * reach) continue;
+      const [big, small] = a.m >= b.m ? [a, b] : [b, a];
+      protoCrash(big, small);
+      gone.add(small);
+      if (small === a) break;
+    }
+  }
+}
+
+/** Two protoplanets become one. A real collision, but a light one to draw:
+    a disc has hundreds of them, so no vapour plumes or knots flying off, just
+    the flash, a spray of glowing debris, the scar, and the heat of the hit. */
+function protoCrash(a, b) {
+  const mTot = a.m + b.m;
+  const hitDir = b.p.clone().sub(a.p);
+  const vEsc = vEscape(a, b);
+  const com = a.p.clone().multiplyScalar(a.m).addScaledVector(b.p, b.m).divideScalar(mTot);
+  const vel = a.v.clone().multiplyScalar(a.m).addScaledVector(b.v, b.m).divideScalar(mTot);
+  a.p.copy(com); a.v.copy(vel);
+  a.r = Math.cbrt(a.r * a.r * a.r + b.r * b.r * b.r);
+  const brought = waterDelivered(a, b);
+  if (brought > 0) a.water = clamp((a.water || 0) + brought, 0, 1);
+  a.m = mTot;
+  a.rFactor = a.r / Math.max(trueRadius(a.type, mTot), 1e-12);
+  a.stripped = 0; a.m0 = mTot;
+  // a little of it splashed out as glowing melt
+  if (parts.free.length > 400) a.m -= ejecta(com, vel, 50, b.m * 0.002, vEsc, [255, 214, 150], [120, 60, 36], visRadius(a), { speed: 0.7, sizeMin: 6, sizeMax: 16, cool: 0.5 });
+  addScar(a, hitDir, clamp(Math.cbrt(b.m / mTot) * 1.5, 0.14, 1.1), b.v.clone().sub(a.v));
+  a.impactHeat = Math.max(a.impactHeat || 0, Math.min(impactHeatOf(a, b, b.v.distanceTo(vel), vEsc), 0.45));
+  fx.flash(com, visRadius(a) * 4, [255, 196, 130], 0.6);
+  removeBody(b);
+  if (sim.selected === b) select(a);
+  regrowProto(a);
+  scaleVisual(a);
+}
+
+/** In a disc of protoplanets, the dark lanes are where the biggest have grown:
+    each sweeps its own path clean. (Looked for a few times a second.) */
+function swarmLanes(d) {
+  const now = performance.now();
+  if (d._laneT && now - d._laneT < 400) return;
+  d._laneT = now;
+  const big = [];
+  for (const b of sim.bodies) {
+    if (!b.proto || !b.alive || b.m < (d.protoM || 0) * 6) continue;
+    big.push(b);
+  }
+  big.sort((a, b) => b.m - a.m);
+  d.lanes = big.slice(0, DISC_GAPS).map(b => b.p.distanceTo(d.host.p));
+}
+
 function updateDiscs(simDt) {
   for (let i = discs.length - 1; i >= 0; i--) {
     const d = discs[i];
@@ -14522,7 +14699,10 @@ function updateDiscs(simDt) {
         d.span = d.next;
         // Discs do not last forever — ours was gone inside about ten million
         // years, blown off by the young Sun once the planets had taken their share.
-        if (d.mass > d.m0 * 0.04 && d.made < 12) condenseFromDisc(d);
+        if (d.swarm) {
+          // the dust outlasts the crashes for a while, then thins and is gone
+          if (d.age > every * 14) d.fade -= 0.18;
+        } else if (d.mass > d.m0 * 0.04 && d.made < 12) condenseFromDisc(d);
         else d.fade -= 0.18;
       }
       // What is left of the dust falls onto the star as the disc thins out.
@@ -14546,6 +14726,7 @@ function updateDiscs(simDt) {
     u.uFocal.value = VIEW.h * VIEW.dpr / (2 * Math.tan(FOV * Math.PI / 360));
     // Thins out as its material is used up, and fades away at the end.
     u.uOp.value = clamp(0.05 + 0.17 * (d.mass / d.m0), 0, 0.24) * clamp(d.fade, 0, 1);
+    if (d.swarm && host && host.alive) { if (simDt > 0) swarmCrashes(d); swarmLanes(d); }
     discGaps(d);
     d.pts.visible = u.uOp.value > 0.004 && d.rOut / worldPerPixel(
       Math.max(camDist(d.obj.position), 1e-18)) > 3;
@@ -19879,8 +20060,8 @@ function openSettings() {
     '<div class="an-sec">GROWING UP</div>' +
     sld('st-bd', 'Brown dwarf ignition', 1, 1000, 1, settings.bdYears) +
     '<p class="an-note" id="st-bd-note"></p>' +
-    sld('st-disc', 'Planet every', 0.25, 60, 0.25, settings.discYears) +
-    '<p class="an-note">How long a protoplanetary disc takes to condense each new planet out of itself. Ours took tens of millions of years to build all eight.</p>' +
+    sld('st-disc', 'Disc pace', 0.25, 60, 0.25, settings.discYears) +
+    '<p class="an-note">How long a protoplanetary disc\u2019s dust lasts: about fourteen times this, while its protoplanets crash together into planets. (A disc from an older saved game condenses a planet once each interval instead.) Ours took tens of millions of years to build all eight.</p>' +
     sld('st-terra', 'Terraforming takes', 0.25, 100, 0.25, settings.terraYears) +
     '<p class="an-note">How long a dead world takes to be given oceans, weather and a sky — and it only holds on to them while it stays heavy enough and warm enough. Dying back happens twice as fast.</p>' +
 
@@ -22035,7 +22216,7 @@ const PRESETS = [
     }
   },
   {
-    name: 'A Solar System Being Born', desc: 'A young star inside the disc of gas and dust it is still feeding from. Start time and watch planets condense out of it, one at a time.',
+    name: 'A Solar System Being Born', desc: 'A young star inside the disc of gas and dust it is still feeding from. Start time and watch a thousand protoplanets crash into each other and grow into planets.',
     dist: 9000,
     build() {
       const s = makeBody('protostar', new V3(), new V3(), { name: 'Sun' });
@@ -22304,13 +22485,13 @@ function saveUniverse() {
               ax: b.galAxis ? b.galAxis.toArray() : null }
           : null,
         st: b.stripped, m0: b.m0, sc: b.scars, sn: b.scarCount, sy: b.shy === true ? 1 : (b.shy || 0), lk: b.look || 1, ai: b.air,
-        tf: b.terra, tfo: b.terraOn, wa: b.water, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, rs: b.resurfaced ? 1 : 0,
+        tf: b.terra, tfo: b.terraOn, wa: b.water, pr: b.proto ? (b.protoIce ? 2 : 1) : 0, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, rs: b.resurfaced ? 1 : 0,
         cl: b.kind === 'gas' ? { age: b.clumpAge, life: b.clumpLife, t: b.temp } : null,
         // A protoplanetary disc is saved with its star, not on its own.
         dc: b.disc && b.disc.alive
           ? { rIn: b.disc.rIn, rOut: b.disc.rOut, mass: b.disc.mass, m0: b.disc.m0,
               made: b.disc.made, axis: b.disc.axis.toArray(),
-              plan: b.disc.plan, lanes: b.disc.lanes }
+              plan: b.disc.plan, lanes: b.disc.lanes, swarm: b.disc.swarm ? 1 : 0, pm: b.disc.protoM || 0 }
           : null
       }))
     };
@@ -22347,6 +22528,7 @@ function loadUniverse() {
     });
     if (s.sc && s.sc.length) { b.scars = s.sc; b.scarCount = s.sn || s.sc.length; buildScars(b); }
     // how much life it had and has lost, so an extinction still recovers after loading
+    if (s.pr) { b.proto = true; b.protoIce = s.pr === 2; }
     if (s.lp) b.lifePeak = s.lp;
     if (s.lh != null) b.lifeHit = s.lh;
     if (s.ex) b.extinct = true;
@@ -22385,9 +22567,10 @@ function loadUniverse() {
       if (b.parts && b.parts.surf && b.parts.surf.material.color) b.parts.surf.material.color.copy(b.baseColor);
     }
     if (s.dc) {
-      const d = makeDisc(b, s.dc);
+      const d = makeDisc(b, Object.assign({ noSwarm: true }, s.dc));
       d.m0 = s.dc.m0 || d.mass;
       d.made = s.dc.made || 0;
+      if (s.dc.swarm) { d.swarm = true; d.plan = []; d.protoM = s.dc.pm || 0; }
     }
   }
   if (data.cam) {
