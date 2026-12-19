@@ -4473,81 +4473,114 @@ const ORBIT_STEPS = 40;                // a step must be under 1/40 of an orbit'
 
 const plunging = [];             // pairs [hole, body] to merge on the next collision pass
 
+/* Scratch for assignOrbitHosts: every body's position and mass in flat arrays,
+   and the bodies in order of mass, heaviest first, so each search can stop as
+   soon as it reaches bodies no heavier than the one asking. */
+let _oh = null;
+function orbitScratch(n) {
+  if (!_oh || _oh.cap < n) {
+    const cap = Math.max(64, n * 2), f = () => new Float64Array(cap);
+    _oh = { cap, x: f(), y: f(), z: f(), m: f(), skip: new Uint8Array(cap), gal: new Uint8Array(cap), order: new Int32Array(cap), hill: new Map() };
+  }
+  return _oh;
+}
+
 function assignOrbitHosts(dt) {
-  const bs = sim.bodies, gm = G * settings.gravity;
+  const bs = sim.bodies, gm = G * settings.gravity, n = bs.length;
   carried.length = 0;
   plunging.length = 0;
   for (const b of bs) { b._wasHost = b.rotHost || null; b.rotHost = null; b._depth = -1; }
+  const S = orbitScratch(n), X = S.x, Y = S.y, Z = S.z, M = S.m, order = S.order;
+  for (let i = 0; i < n; i++) {
+    const b = bs[i];
+    X[i] = b.p.x; Y[i] = b.p.y; Z[i] = b.p.z; M[i] = b.m;
+    S.skip[i] = b.kind === 'wh' ? 1 : 0;
+    S.gal[i] = b.kind === 'gal' ? 1 : 0;
+    b._oi = i;
+    order[i] = i;
+  }
+  const ord = Array.prototype.slice.call(order, 0, n).sort((a, b) => M[b] - M[a]);
   /* Each orbiter's Hill radius round a given host depends only on the two of
      them, but every body asks for it: worked out once per host, not once per
      body asking (NaN where the orbiter cannot hold satellites against it). */
-  const hills = new Map();
+  const hills = S.hill; hills.clear();
   const hillsRound = (host) => {
     let h = hills.get(host);
     if (h) return h;
-    h = new Float64Array(bs.length);
-    for (let k = 0; k < bs.length; k++) {
-      const o = bs[k];
+    h = new Float64Array(n);
+    const hi = host._oi, hx = X[hi], hy = Y[hi], hz = Z[hi], hm = M[hi];
+    for (let k = 0; k < n; k++) {
       h[k] = NaN;
-      if (o === host || o.kind === 'wh' || o.kind === 'gal') continue;
-      const dHost = o.p.distanceTo(host.p);
-      if (!(dHost > 0) || o.m >= host.m) continue;
+      if (k === hi || S.skip[k] || S.gal[k]) continue;
+      const dx = X[k] - hx, dy = Y[k] - hy, dz = Z[k] - hz;
+      const dHost = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!(dHost > 0) || M[k] >= hm) continue;
       // (inside a galaxy, its tide comes from the mass within o's orbit, not all of it)
-      h[k] = dHost * Math.cbrt(o.m / (3 * pullMass(host, dHost)));
+      h[k] = dHost * Math.cbrt(M[k] / (3 * (S.gal[hi] ? pullMass(host, dHost) : hm)));
     }
     hills.set(host, h);
     return h;
   };
-  for (const b of bs) {
+  for (let i = 0; i < n; i++) {
+    const b = bs[i];
     b.domHost = null;
     if (b.kind === 'gal' || b.kind === 'wh' || b.kind === 'gas') continue;
-    let best = null, pull = 0;
-    for (const o of bs) {
-      if (o === b || o.m <= b.m || o.kind === 'wh') continue;
-      const d2 = Math.max(o.p.distanceToSquared(b.p), 1e-30);
-      const g = pullMass(o, Math.sqrt(d2)) / d2;
-      if (g > pull) { pull = g; best = o; }
+    const bx = X[i], by = Y[i], bz = Z[i], bm = M[i];
+    let best = -1, pull = 0;
+    // only bodies heavier than this one can be what it goes round
+    for (let q = 0; q < n; q++) {
+      const j = ord[q];
+      if (M[j] <= bm) break;
+      if (j === i || S.skip[j]) continue;
+      const dx = X[j] - bx, dy = Y[j] - by, dz = Z[j] - bz;
+      const d2 = Math.max(dx * dx + dy * dy + dz * dz, 1e-30);
+      const g = (S.gal[j] ? pullMass(bs[j], Math.sqrt(d2)) : M[j]) / d2;
+      if (g > pull) { pull = g; best = j; }
     }
-    if (!best) continue;
+    if (best < 0) continue;
     /* The hardest pull is not always what a body orbits. The Sun tugs on the
        Moon twice as hard as Earth does, yet the Moon goes round Earth, because
        it sits well inside Earth's Hill sphere — the region where Earth's pull,
        measured against the Sun's tide, wins. So a body deep inside another
        orbiter's Hill sphere belongs to that orbiter instead. */
-    let inner = null, innerD = Infinity;
-    const hill = hillsRound(best);
-    for (let k = 0; k < bs.length; k++) {
-      const o = bs[k];
-      if (o === b || !(hill[k] >= 0) || o.m <= b.m) continue;
-      const d = b.p.distanceTo(o.p);
-      if (d < hill[k] * 0.5 && d < innerD) { inner = o; innerD = d; }
+    let inner = -1, innerD2 = Infinity;
+    const hill = hillsRound(bs[best]);
+    for (let q = 0; q < n; q++) {
+      const k = ord[q];
+      if (M[k] <= bm) break;
+      const hk = hill[k];
+      if (k === i || !(hk >= 0)) continue;
+      const dx = X[k] - bx, dy = Y[k] - by, dz = Z[k] - bz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < hk * hk * 0.25 && d2 < innerD2) { inner = k; innerD2 = d2; }
     }
-    if (inner) best = inner;
-    b.domHost = best;
-    const r = b.p.distanceTo(best.p);
-    const mu = gm * (pullMass(best, r) + b.m);
-    const v2 = b.v.distanceToSquared(best.v);
+    if (inner >= 0) best = inner;
+    const host = bs[best];
+    b.domHost = host;
+    const r = b.p.distanceTo(host.p);
+    const mu = gm * (pullMass(host, r) + b.m);
+    const v2 = b.v.distanceToSquared(host.v);
     const E = v2 / 2 - mu / r;
     if (E >= 0) continue;                             // not bound to it: fly free
     /* What sets the step an orbit needs is its fastest part, at closest
        approach — so a stretched orbit is judged by the time it takes to
        swing round its near end, not by its whole period. */
     const sma = -mu / (2 * E);
-    _ax.subVectors(b.p, best.p).cross(_ra.subVectors(b.v, best.v));
+    _ax.subVectors(b.p, host.p).cross(_ra.subVectors(b.v, host.v));
     const ecc = Math.sqrt(Math.max(0, 1 - _ax.lengthSq() / (mu * sma)));
     // Something on a collision course, or falling nearly straight in, is not
     // in an orbit that can be carried round — it must be stepped, so it hits.
-    if (ecc > 0.9 || sma * (1 - ecc) < (visRadius(b) + visRadius(best)) * 1.2) {
+    if (ecc > 0.9 || sma * (1 - ecc) < (visRadius(b) + visRadius(host)) * 1.2) {
       /* A body that was being carried round a black hole and has now decayed
          down onto it cannot be handed back to the ordinary step: at the speed
          that made it worth carrying, one step would swing it through the hole
          and fling it out at a sizeable fraction of light speed. It has
          reached the hole, so the hole has it. */
-      if (best.kind === 'bh' && b._wasHost === best) plunging.push(best, b);
+      if (host.kind === 'bh' && b._wasHost === host) plunging.push(host, b);
       continue;
     }
     const swing = TAU * Math.sqrt(sma * sma * sma / mu) * Math.pow(1 - Math.min(ecc, 0.95), 1.5);
-    if (dt * ORBIT_STEPS > swing) b.rotHost = best;
+    if (dt * ORBIT_STEPS > swing) b.rotHost = host;
   }
   const depth = (b) => b._depth >= 0 ? b._depth : (b._depth = b.rotHost ? depth(b.rotHost) + 1 : 0);
   for (const b of bs) if (b.rotHost) {
@@ -8195,7 +8228,7 @@ function startTsunami(b, worldDir, size, vRel) {
   tsunamis.push({ b, mesh, t: 0, h, host: p.surf, deep: mat.uniforms.uDeep.value > 0.5,
     n: n.clone(), seaH: Math.max(over, 0.01) * sz, seaF: Math.max(over, 0.01) * Math.min(sz, 1.1) * 0.9 });
   waterSpray(b, worldDir, size, h);
-  if (!b.tsuToast || sim.time - b.tsuToast > 30) {
+  if (!b.proto && (!b.tsuToast || sim.time - b.tsuToast > 30)) {
     b.tsuToast = sim.time;
     // after the impact's own message, so this one is the one left showing
     setTimeout(() => { if (b.alive) toast('A tsunami is racing across ' + b.name + '’s ocean'); }, 1600);
@@ -10107,7 +10140,7 @@ function updateMountains(b, tiny) {
  * deliberately NOT assigned to b.ownGeo, which would dispose it out from under
  * all the others.
  */
-let SPHERE_FINE = null, SPHERE_COAST = null;
+let SPHERE_FINE = null, SPHERE_COAST = null, SPHERE_LOD = null;
 
 function reliefGeometry(type, seed) {
   const amount = reliefOf(type);
@@ -10125,6 +10158,71 @@ function reliefGeometry(type, seed) {
   const g = displaceSphere(field, amount, base);
   geoCache.set(key, g);
   return g;
+}
+
+/* ------------------------------------------------------------- detail levels */
+/*
+ * A world's ground is a finely made mesh (tens to hundreds of thousands of
+ * triangles) so it holds up filling the screen — but most worlds most of the
+ * time are a few dozen pixels across, where that detail cannot be seen and only
+ * costs. So while a world is small on screen it is drawn with a coarse copy of
+ * the same ground (same heights, same sea level, a few thousand triangles), and
+ * its sea and storms with a coarse ball.
+ *
+ * The swap is made only for the drawing: just before the frame is drawn and
+ * undone straight after, so the rest of the game (craters dug into the ground,
+ * landing on it, what stands on its surface) only ever sees the real mesh.
+ */
+const LOD_PX = 40;              // drawn radius, in screen pixels, below which the coarse ground is used
+const lodSwapped = [];
+
+/** The coarse ground for a world, cached alongside the fine one. */
+function lodGeometry(b) {
+  const def = TYPES[b.type];
+  if (b.kind !== 'body' || def.star || ownShaped(b, def)) return null;
+  const amount = reliefOf(b.type);
+  if (amount <= 1e-6) return null;
+  const tk = b.type + ':' + (b.seed % 3);
+  const key = 'relief-lo:' + tk + ':' + amount.toFixed(4);
+  if (geoCache.has(key)) return geoCache.get(key);
+  const field = heightCache.get(tk);
+  if (!field || field.rlo == null) return null;
+  // (the sea level is measured against the fine mesh: leave its numbers as they were)
+  const keep = [field.rlo, field.rhi, field.rAmount];
+  const g = displaceSphere(field, amount, SPHERE_LOD || (SPHERE_LOD = new THREE.SphereGeometry(1, 72, 44)));
+  field.rlo = keep[0]; field.rhi = keep[1]; field.rAmount = keep[2];
+  geoCache.set(key, g);
+  return g;
+}
+
+function lodSwap(on) {
+  if (!on) {
+    for (const [obj, g] of lodSwapped) obj.geometry = g;
+    lodSwapped.length = 0;
+    return;
+  }
+  for (const b of sim.bodies) {
+    const p = b.parts;
+    if (!p || !p.surf || b.kind !== 'body') continue;
+    const px = apparentPx(b);
+    if (!(px < LOD_PX)) continue;
+    const fine = p.surf.geometry;
+    if (p.surf.visible && fine && fine.attributes && fine.attributes.position.count > 12000) {
+      const lo = lodGeometry(b);
+      if (lo && lo !== fine) {
+        lodSwapped.push([p.surf, fine]);
+        p.surf.geometry = lo;
+        // the lava lying on the ground goes with it
+        if (p.lavaLakes && p.lavaLakes.geometry === fine) { lodSwapped.push([p.lavaLakes, fine]); p.lavaLakes.geometry = lo; }
+      }
+    }
+    for (const sh of [p.sea, p.storm]) {
+      if (sh && sh.geometry !== SPHERE && sh.geometry.attributes.position.count > 12000) {
+        lodSwapped.push([sh, sh.geometry]);
+        sh.geometry = SPHERE;
+      }
+    }
+  }
 }
 
 function cachedTexture(key, make) {
@@ -14459,11 +14557,13 @@ function discGeometry(seed, n) {
 /* The disc's own shader: the nebula puffs, dimmed in dark lanes. Each lane is
    (radius as a share of the disc, depth 0–1, width). */
 const DISC_GAPS = 12;
+const DISC_FULL_PX = 320;      // drawn radius in screen pixels up to which every dust puff is drawn
 const PDISC_VERT = `
   attribute vec3 aCol;
   attribute float aSize;
   uniform float uScale;
   uniform float uFocal;
+  uniform float uGrow;
   uniform vec3 uGaps[${DISC_GAPS}];
   varying vec3 vCol;
   void main() {
@@ -14478,7 +14578,7 @@ const PDISC_VERT = `
     vCol = aCol * keep;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = clamp(aSize * uScale * uFocal / max(-mv.z, 1e-6), 2.0, 460.0);
+    gl_PointSize = clamp(aSize * uScale * uGrow * uFocal / max(-mv.z, 1e-6), 2.0, 460.0);
   }`;
 
 /** How many planets ahead a disc plans, and so shows lanes for. */
@@ -14513,9 +14613,12 @@ function buildDiscVisual(d) {
   const g = new THREE.Group();
   const gaps = [];
   for (let i = 0; i < DISC_GAPS; i++) gaps.push(new THREE.Vector3(0, 0, 1));
-  const pts = new THREE.Points(discGeometry(d.seed % 9973, 22000), new THREE.ShaderMaterial({
+  // its own geometry over the shared puffs, so it can draw its own share of them (see updateDiscs)
+  const src = discGeometry(d.seed % 9973, 22000), geo = new THREE.BufferGeometry();
+  for (const k in src.attributes) geo.setAttribute(k, src.attributes[k]);
+  const pts = new THREE.Points(geo, new THREE.ShaderMaterial({
     uniforms: { uMap: { value: TEX_PUFF }, uOp: { value: 0.42 }, uScale: { value: 1 }, uFocal: { value: 1 },
-      uGaps: { value: gaps } },
+      uGrow: { value: 1 }, uGaps: { value: gaps } },
     vertexShader: PDISC_VERT, fragmentShader: NEB_FRAG,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   }));
@@ -14726,6 +14829,23 @@ function updateDiscs(simDt) {
     u.uFocal.value = VIEW.h * VIEW.dpr / (2 * Math.tan(FOV * Math.PI / 360));
     // Thins out as its material is used up, and fades away at the end.
     u.uOp.value = clamp(0.05 + 0.17 * (d.mass / d.m0), 0, 0.24) * clamp(d.fade, 0, 1);
+    /* Filling the screen, every pixel of the disc is a hundred soft puffs deep,
+       which is a great deal of drawing for a blur. So the closer it is, the
+       fewer puffs are drawn (a random share: they were laid down in random
+       order), each brighter in proportion, so it looks the same and costs a
+       fraction. Far off, every one is drawn. */
+    {
+      const N = d.pts.geometry.attributes.position.count;
+      const R = d.rOut / worldPerPixel(Math.max(camDist(d.obj.position), 1e-18));
+      const share = clamp(Math.pow(DISC_FULL_PX / Math.max(R, 1), 2), 0.3, 1);
+      const k = Math.max(1, Math.round(N * share));
+      d.pts.geometry.setDrawRange(0, k);
+      // each drawn a little larger, to close the gaps the others leave, and the
+      // brightness shared out so the whole is as bright as before
+      const grow = Math.pow(N / k, 0.25);
+      u.uGrow.value = grow;
+      u.uOp.value *= N / (k * grow * grow);
+    }
     if (d.swarm && host && host.alive) { if (simDt > 0) swarmCrashes(d); swarmLanes(d); }
     discGaps(d);
     d.pts.visible = u.uOp.value > 0.004 && d.rOut / worldPerPixel(
@@ -17443,6 +17563,8 @@ function updateVisuals(realDt, simDt) {
     if (b.type === 'sol_earth') { updateMountains(b, tiny); updateBorders(b, tiny); }
     if (b.eclipse && !tiny) updateEclipse(b);
     if (p.surf) p.surf.visible = !tiny;
+    // (and its sea with it: a world drawn as a dot has no sea to see, and each one is a finely made ball)
+    if (p.sea) p.sea.visible = !tiny;
     if (p.cloud) p.cloud.visible = !tiny && px > 5;
     if (p.atmo) p.atmo.visible = !tiny && px > 4 && !!atmoOf(b);
     if (p.ring) p.ring.visible = !tiny && !b.chunks;   // Saturn's are drawn as chunks instead
@@ -17902,17 +18024,31 @@ function baryTexture() {
   return new THREE.CanvasTexture(cv);
 }
 
+/* Which pairs get a barycentre marker is a search over every body for each
+   body; it barely changes from one frame to the next, so it is done every
+   tenth frame and the markers themselves are moved every frame. */
+let baryPairs = [], baryTick = 0;
+function findBaryPairs() {
+  const out = [];
+  const gm = G * settings.gravity;
+  for (const b of sim.bodies) {
+    if (out.length >= BARY_MAX) break;
+    if (!b.alive || b.kind === 'gal' || b.kind === 'gas' || shyFar(b)) continue;
+    const P = dominantAt(b.p, b);
+    if (!P || P.m < b.m || b.m / P.m < 0.05 || P.kind === 'gal' || P.kind === 'wh') continue;
+    const r = b.p.distanceTo(P.p);
+    if (b.v.distanceToSquared(P.v) / 2 - gm * (P.m + b.m) / Math.max(r, 1e-12) >= 0) continue;
+    out.push([b, P]);
+  }
+  return out;
+}
 function updateBarycentres() {
   let n = 0;
-  const gm = G * settings.gravity;
   if (settings.labels) {
-    for (const b of sim.bodies) {
+    if (baryTick++ % 10 === 0) baryPairs = findBaryPairs();
+    for (const [b, P] of baryPairs) {
       if (n >= BARY_MAX) break;
-      if (!b.alive || b.kind === 'gal' || b.kind === 'gas' || shyFar(b)) continue;
-      const P = dominantAt(b.p, b);
-      if (!P || P.m < b.m || b.m / P.m < 0.05 || P.kind === 'gal' || P.kind === 'wh') continue;
-      const r = b.p.distanceTo(P.p);
-      if (b.v.distanceToSquared(P.v) / 2 - gm * (P.m + b.m) / Math.max(r, 1e-12) >= 0) continue;
+      if (!b.alive || !P.alive) continue;
       if (!TEX_BARY) TEX_BARY = baryTexture();
       let sp = baryPool[n];
       if (!sp) {
@@ -23137,7 +23273,8 @@ function loop(now) {
   if (coreGlows.length) updateCoreGlows(realDt);
   updateBarycentres();
   if (barys.length) updateBarys(simDt);
-  renderFrame();
+  lodSwap(true);
+  try { renderFrame(); } finally { lodSwap(false); }
   if (settings.movie) drawFlares();
   perfTick(realDt);
   updateHud(realDt);
