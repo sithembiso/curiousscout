@@ -8189,8 +8189,8 @@ const STRIP_SHARE = 0.55;    // fraction of its own mass a body can shed before 
 const HAUMEA_RATIO = 2322 / 1026;
 const TEAR_RATIO = 2 * HAUMEA_RATIO;
 const TEAR_STRETCH = Math.pow(TEAR_RATIO, 2 / 3) - 1;
-const SHARD_SHARE = 0.35;    // of the matter torn off, how much flies off as asteroids rather than ring dust
-const SHARD_MAX = 14;        // asteroids one world may shed before it bursts
+const FRAG_RATE = 5;         // fragments a world being torn flings off, per second you watch
+const FRAG_SHARE = 0.0006;   // of its starting mass, in each one
 const TIDE_T_MAX = 32000;    // K — how hot tidal kneading alone can drive a core
 const TIDE_COOL = 0.006;     // per day, how fast the extra heat leaks away again
 
@@ -8293,15 +8293,6 @@ function updateTides(dt) {
       // Release the dust in bursts rather than one grain per step, so a handful
       // of particles carries a visible amount of matter instead of nothing.
       if (s.stripPending > s.m0 * 0.02) {
-        /* Some of it comes away as solid rock — asteroids flung off the two
-           stretched tips, the one facing what pulls it and the one facing away
-           — and the rest as dust laid into a ring. */
-        if ((s.shards || 0) < SHARD_MAX && freeSlots() > 40) {
-          const rock = s.stripPending * SHARD_SHARE;
-          shardQueue.push({ s, P: best, m: rock });
-          s.stripPending -= rock;
-          s.shards = (s.shards || 0) + 2;
-        }
         const put = ringEjecta(s.p, s.v, best, 40, s.stripPending, 0.10,
           [255, 228, 196], [150, 138, 128]);
         s.stripPending -= put;
@@ -8319,19 +8310,44 @@ function updateTides(dt) {
     if (s.tear >= 1 && s.burstReady && !doomed) { doomed = s; doomedP = best; doomedD = bestD; }
   }
 
-  // the asteroids torn off this step, now that the walk over the bodies is done
-  while (shardQueue.length) throwShards(shardQueue.pop());
-
   // One break-up per step is plenty — each one spends particles and body slots.
   if (doomed) tidalDisrupt(doomed, doomedP, doomedD);
 }
 
-const shardQueue = [];
-/** Two asteroids flung off the tips of a world being torn: one from the end
-    facing what pulls it, falling in ahead, one from the far end, left behind. */
-function throwShards({ s, P, m }) {
-  if (!s.alive || !P.alive || !(m > 0) || freeSlots() < 2) { if (s.alive) s.stripPending += m; return; }
+/*
+ * A world being torn apart throws off fragments of rock — five every second
+ * you watch it, whatever the time rate, so it always looks like it is coming
+ * apart — off its two stretched ends in turn: the end facing what tears it,
+ * falling in ahead, and the end facing away, left behind. Each is a crumb of
+ * it (FRAG_SHARE), taken from the matter already torn loose where there is
+ * some, so the mass is the same before and after.
+ */
+function emitTearFragments(realDt) {
+  if (!settings.strip || !(realDt > 0)) return;
+  for (let i = 0, n = sim.bodies.length; i < n; i++) {
+    const s = sim.bodies[i];
+    if (!s.alive || s.kind !== 'body' || !(s.tear > 0) || s.disrupted || s.sink) continue;
+    const P = s.tidePrimary;
+    if (!P || !P.alive) { s.fragAcc = 0; continue; }
+    s.fragAcc = (s.fragAcc || 0) + realDt * FRAG_RATE;
+    while (s.fragAcc >= 1) {
+      s.fragAcc -= 1;
+      if (freeSlots() < 30) { s.fragAcc = 0; break; }    // keep room for everything else
+      throwFragment(s, P);
+    }
+  }
+}
+
+function throwFragment(s, P) {
+  let fm = s.m0 * FRAG_SHARE;
+  const fromLoose = Math.min(s.stripPending || 0, fm);
+  s.stripPending -= fromLoose;
+  const fromBody = Math.min(fm - fromLoose, s.m * 0.01);
+  s.m -= fromBody;
+  fm = fromLoose + fromBody;
+  if (!(fm > 0)) return;
   const axis = P.p.clone().sub(s.p).normalize();
+  const side = (s.fragSide = -(s.fragSide || -1));          // ends in turn: +1 towards P, -1 away
   const reach = visRadius(s) * Math.max(1 + (s.stretch || 0), 1);
   /* Fast enough to get clear for good: past its escape speed, and (since every
      world here is drawn far larger than life, and it is the drawn size they
@@ -8339,25 +8355,23 @@ function throwShards({ s, P, m }) {
      so each one goes off on an orbit of its own instead of falling straight back. */
   const vOrb = s.v.clone().sub(P.v).length();
   const vEsc = Math.max(Math.sqrt(2 * G * settings.gravity * s.m / Math.max(s.r, 1e-9)), vOrb * 0.15);
-  const made = [];
-  for (const side of [1, -1]) {
-    const fm = m / 2;
-    const side3 = new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(0.25);
-    const dir = axis.clone().multiplyScalar(side).add(side3).normalize();
-    made.push(makeBody('asteroid', s.p.clone().addScaledVector(dir, reach * 1.15),
-      s.v.clone().addScaledVector(dir, vEsc * rnd(1.05, 1.4)),
-      { mass: fm, name: 'Shard', rubble: true, coreT: s.coreT,
-        r: fragR(trueRadius('asteroid', fm) * (s.rFactor > 0 ? s.rFactor : 1)) }));
-  }
+  const wob = new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(0.3);
+  const dir = axis.clone().multiplyScalar(side).add(wob).normalize();
+  const f = makeBody('asteroid', s.p.clone().addScaledVector(dir, reach * 1.1),
+    s.v.clone().addScaledVector(dir, vEsc * rnd(1.05, 1.4)),
+    { mass: fm, name: 'Fragment ' + sim.nextId, rubble: true, coreT: s.coreT,
+      r: fragR(trueRadius('asteroid', fm) * (s.rFactor > 0 ? s.rFactor : 1)) });
   // what flies off one way pushes the world the other: no momentum from nowhere
-  let tot = 0;
-  for (const f of made) tot += f.m;
-  conserveMomentum(made, s.v.clone().multiplyScalar(tot));
-  /* They start right at its surface, and they go round on orbits so like its
-     own that they cross its path again a few days later: they would only fall
+  s.v.addScaledVector(dir, -vEsc * 1.2 * fm / Math.max(s.m, 1e-12));
+  /* They start right at its surface, and go round on orbits so like its own
+     that they cross its path again a few days later: they would only fall
      back in. So for a year they pass by (and through) the world they came off
-     rather than landing on it again: long enough to see it burst. */
-  markEmerging(made, ++emergeSeq, s, sim.time + Math.max(365.25, 8 * reach / Math.max(vEsc, 1e-9)));
+     rather than landing on it again: long enough to see it burst. All of one
+     world's fragments share a key, so they do not clump back together at once. */
+  if (!s.fragKey) s.fragKey = ++emergeSeq;
+  markEmerging([f], s.fragKey, s, sim.time + Math.max(365.25, 8 * reach / Math.max(vEsc, 1e-9)));
+  if (s.m < 1e-12) s.m = 1e-12;
+  s.r = natRadius(s);
 }
 
 function tidalDisrupt(s, P, d) {
@@ -8373,7 +8387,7 @@ function tidalDisrupt(s, P, d) {
   const axis = P.p.clone().sub(s.p).normalize();
   const len = visRadius(s) * Math.max(1 + (s.stretch || 0), 1);
   const vEsc = Math.max(Math.sqrt(2 * G * settings.gravity * s.m / Math.max(s.r, 1e-9)),
-    s.v.clone().sub(P.v).length() * 0.12);     // (see throwShards)
+    s.v.clone().sub(P.v).length() * 0.12);     // (see throwFragment)
   const made = [];
   for (let i = 0; i < frags; i++) {
     if (sim.bodies.length >= MAX_BODIES) break;
@@ -8387,7 +8401,7 @@ function tidalDisrupt(s, P, d) {
     const fm = Math.max(each, 1e-7);
     const ft = 'asteroid';
     made.push(makeBody(ft, pos, vel,
-      { mass: fm, name: 'Ring frag', rubble: true, coreT: s.coreT,
+      { mass: fm, name: 'Fragment ' + sim.nextId, rubble: true, coreT: s.coreT,
         // Chips off a loose body are loose too — see spawnDebris.
         r: fragR(trueRadius(ft, fm) * (s.rFactor > 0 ? s.rFactor : 1)) }));
   }
@@ -16645,6 +16659,129 @@ function refreshStarCache() {
   for (const e of supernovae) if (e.lum > 1e-3) sim.starCache.push(e);
 }
 
+/* -------------------------------------------------------------- lava lakes */
+/*
+ * A hot world has lava lying open on it: lakes in its lowest ground, and thin
+ * glowing rivers and cracks between them, the way Io looks and the way the
+ * young Earth did. Lava glows by its own heat, so it shines day and night, but
+ * by day sunlight swamps it; on the night side it is all you can see, a world
+ * dotted with red-orange lights. It is a skin cut from the ground's own mesh,
+ * so it lies exactly on the hollows it fills.
+ *
+ * How much shows follows how hot the world is, from whichever heat is greatest:
+ * a lava world's own; a surface baked by its star; the heat of a big impact as
+ * it cools (the magma ocean crusts over, and the lakes are what stays open
+ * longest); or tides kneading its inside hotter than it would be on its own.
+ */
+function lavaHeat(b, def, impact) {
+  if (b.kind !== 'body' || def.star || def.craft || GASSY_SURF.has(def.surf)) return 0;
+  if ((b.water || 0) > 0.05 && !b.magmaOcean) return 0;      // under a sea, it would be steam and pillow rock
+  const own = def.glowHot || 0;
+  const sun = clamp((b.temp - 650) / 900, 0, 1);
+  const hit = clamp(impact * 3.3, 0, 1);
+  const tide = clamp(((b.coreT || 0) - baseCoreT(def, b.m)) / 4000, 0, 1);
+  return Math.max(own, sun, hit, tide);
+}
+
+/** Where the lava lies on a world, as a mask (red channel): lakes in its low ground, and cracks between. */
+function lavaLakeTexture(b) {
+  const key = 'lakes:' + b.type + ':' + (b.seed % 3);
+  return cachedTexture(key, () => {
+    const W = 512, H = 256, cv = newCanvas(W, H), ctx = cv.getContext('2d');
+    const img = ctx.createImageData(W, H), d = img.data;
+    const field = heightCache.get(b.type + ':' + (b.seed % 3));
+    let lo = 0, hi = 1;
+    if (field) { lo = Infinity; hi = -Infinity; for (let i = 0; i < field.d.length; i += 7) { lo = Math.min(lo, field.d[i]); hi = Math.max(hi, field.d[i]); } }
+    const sd = hashStr(key) | 0;
+    const blob = fbm3(sd, 3.2, 4), crack = fbm3(sd + 7, 6, 3);
+    // scattered lakes on most worlds; a lava world is more lava than not
+    const thr = 0.64 - 0.045 * (TYPES[b.type].glowHot || 0);
+    for (let y = 0; y < H; y++) {
+      const th = (y + 0.5) / H * Math.PI, st = Math.sin(th), cy = Math.cos(th);
+      for (let x = 0; x < W; x++) {
+        const ph = (x + 0.5) / W * TAU, px = -Math.cos(ph) * st, pz = Math.sin(ph) * st;
+        // low ground pools the lava
+        let low = 0;
+        if (field) {
+          const fx = Math.min(field.W - 1, Math.floor(x / W * field.W)), fy = Math.min(field.H - 1, Math.floor(y / H * field.H));
+          low = 1 - (field.d[fy * field.W + fx] - lo) / Math.max(hi - lo, 1e-9);
+        }
+        const n = blob(px, cy, pz) + (low - 0.5) * 0.18;
+        let m = smoothstep(clamp((n - thr) / 0.05, 0, 1));
+        // the rivers and cracks feeding them: thin bright lines
+        const c = 1 - Math.abs(crack(px, cy, pz) * 2 - 1);
+        m = Math.max(m, smoothstep(clamp((c - 0.955) / 0.035, 0, 1)) * 0.75);
+        const v = Math.round(m * 255), i = (y * W + x) * 4;
+        d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return cv;
+  });
+}
+
+// (with the logarithmic depth the whole scene is drawn with, or the ground hides it)
+const LAVA_VERT = `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec2 vUv; varying vec3 vN;
+void main() {
+  vUv = uv;
+  vN = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  #include <logdepthbuf_vertex>
+}`;
+const LAVA_FRAG = `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+uniform sampler2D uMap; uniform float uHeat, uLit, uT; uniform vec3 uL;
+varying vec2 vUv; varying vec3 vN;
+void main() {
+  #include <logdepthbuf_fragment>
+  float m = texture2D(uMap, vUv).r;
+  if (m < 0.02) discard;
+  // the night side: lava is all there is to see; by day the sunlight drowns it
+  float night = uLit > 0.5 ? smoothstep(0.12, -0.3, dot(normalize(vN), uL)) : 1.0;
+  // (any lava at all glows brightly: how hot it is shows in its colour)
+  float k = m * (0.45 + 0.55 * uHeat) * smoothstep(0.02, 0.12, uHeat);
+  // cooler lava a deep red, hotter orange, the hottest middles yellow-white
+  float t = m * uHeat;
+  vec3 col = mix(vec3(0.7, 0.08, 0.01), vec3(1.0, 0.42, 0.06), smoothstep(0.05, 0.5, t));
+  col = mix(col, vec3(1.0, 0.78, 0.4), 0.55 * smoothstep(0.75, 1.0, t));
+  float flick = 0.9 + 0.1 * sin(uT * 3.0 + vUv.x * 60.0 + vUv.y * 41.0);
+  gl_FragColor = vec4(col * k * flick * (0.15 + 1.25 * night), 1.0);
+}`;
+const _lavaL = new THREE.Vector3();
+
+function updateLavaLakes(b, def, p, impact, tiny) {
+  const heat = lavaHeat(b, def, impact);
+  // (and not until the ground is painted: the lakes are laid in its hollows)
+  if (heat < 0.03 || tiny || b.surfKey || !p.surf || !p.surf.geometry || !p.surf.geometry.attributes.uv) {
+    if (p.lavaLakes) p.lavaLakes.visible = false;
+    return;
+  }
+  if (!p.lavaLakes) {
+    p.lavaLakes = new THREE.Mesh(p.surf.geometry, new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: lavaLakeTexture(b) }, uHeat: { value: 0 }, uLit: { value: 0 },
+        uL: { value: new THREE.Vector3(1, 0, 0) }, uT: { value: 0 } },
+      vertexShader: LAVA_VERT, fragmentShader: LAVA_FRAG,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    p.lavaLakes.renderOrder = 7;
+    b.obj.add(p.lavaLakes);
+  }
+  const L = p.lavaLakes, U = L.material.uniforms;
+  if (L.geometry !== p.surf.geometry) L.geometry = p.surf.geometry;   // shared with the ground: never disposed with the lakes
+  L.scale.copy(p.surf.scale).multiplyScalar(1.004);
+  L.rotation.y = b.rot;
+  U.uHeat.value = heat;
+  U.uT.value = GAS_T.value;
+  const star = nearestStar(b);
+  U.uLit.value = star ? 1 : 0;
+  if (star) U.uL.value.copy(_lavaL.copy(star.p).sub(b.p).normalize());
+  L.visible = true;
+}
+
 function nearestStar(b) {
   let best = null, bestD = Infinity;
   for (const s of sim.starCache) {
@@ -17008,8 +17145,13 @@ function updateVisuals(realDt, simDt) {
       const e = Math.max(base, hot * 0.85, pulse);
       // Impact heat runs white-hot to yellow to orange as it cools.
       const h = b.impactHeat || 0;
-      mat.emissive.setRGB(Math.max(e, h * 1.1), Math.max(e * 0.28, h * lerp(0.35, 0.95, h)),
-        Math.max(e * 0.05, h * lerp(0.06, 0.7, h * h)));
+      /* ...and the whole surface glows only while it is still mostly melt. Once
+         it has cooled enough to crust over, the crust goes dark, and what glows
+         is the lava still lying open in lakes and cracks (see updateLavaLakes):
+         plain to see on the night side. */
+      const hg = h * smoothstep(clamp((h - 0.2) / 0.14, 0, 1));
+      mat.emissive.setRGB(Math.max(e, hg * 1.1), Math.max(e * 0.28, hg * lerp(0.35, 0.95, h)),
+        Math.max(e * 0.05, hg * lerp(0.06, 0.7, h * h)));
       /* The glow above only lights the rock, and on a world with sea, cloud and
          air over it that hides it. A struck world glows all over, through all
          of that — a whole surface of molten rock — so the heat also goes on as
@@ -17034,7 +17176,7 @@ function updateVisuals(realDt, simDt) {
         p.magmaShell.rotation.y = b.rot;
         p.magmaShell.visible = true;
       } else if (p.magmaShell) p.magmaShell.visible = false;
-      if (h > 0.01 && !tiny && molten < 0.6) {
+      if (hg > 0.01 && !tiny && molten < 0.6) {
         if (!p.heatShell) {
           p.heatShell = new THREE.Mesh(SPHERE, new THREE.MeshBasicMaterial({
             map: cachedTexture('lava', lavaTexture), transparent: true, depthWrite: false,
@@ -17043,13 +17185,14 @@ function updateVisuals(realDt, simDt) {
           b.obj.add(p.heatShell);
         }
         // (over a magma ocean this is only a faint shimmer, or it bleaches the melt to white)
-        const hc = ramp(HEAT_RAMP, h), boost = (0.5 + 1.6 * h) * (1 - 0.8 * molten);
+        const hc = ramp(HEAT_RAMP, h), boost = (0.5 + 1.6 * h) * (1 - 0.8 * molten) * (hg / h);
         p.heatShell.material.color.setRGB(hc[0] / 255 * boost, hc[1] / 255 * boost, hc[2] / 255 * boost);
         // above the highest ground and the sea, or the oceans stay dark under it
         fitMeltShell(p.heatShell, b, r, Math.max(1 + reliefTop(b.type), b.water > 0 ? seaRadius(b) : 1) + 0.03, 1.03);
         p.heatShell.rotation.y = b.rot;
         p.heatShell.visible = true;
       } else if (p.heatShell) p.heatShell.visible = false;
+      updateLavaLakes(b, def, p, h, tiny);
       const cold = clamp((110 - b.temp) / 70, 0, 1) * 0.5;
       mat.color.copy(b.baseColor).lerp(FROST, cold);
       // A world that was born living and is now losing it goes brown first.
@@ -22506,6 +22649,7 @@ function loop(now) {
   const t0 = sim.time;
   if (homers.length) probeClock();
   advance(realDt);
+  if (sim.running) emitTearFragments(realDt);
   const simDt = sim.time - t0;
   if (universes.length) updateUniverses(realDt, simDt);
   updateSunLife(simDt);
