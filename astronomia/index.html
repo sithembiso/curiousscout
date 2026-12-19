@@ -861,6 +861,10 @@
     <circle id="an-aim-dot" r="5" fill="none" stroke="#5b9dff" stroke-width="2"/>
     <text id="an-aim-txt" fill="#e9edf5" font-family="Calibri, Carlito, sans-serif" font-size="11" font-weight="700"></text>
   </g>
+  <g id="an-holo-tag" style="display:none" font-family="Calibri, Carlito, sans-serif" font-size="12" font-weight="700">
+    <text id="an-holo-d" fill="#cfe0ff" stroke="#05070c" stroke-width="3" paint-order="stroke"></text>
+    <text id="an-holo-o" fill="#8fb6ff" stroke="#05070c" stroke-width="3" paint-order="stroke" font-weight="600" font-size="11"></text>
+  </g>
 </svg>
 <div id="an-vignette"></div>
 <canvas id="an-flare"></canvas>
@@ -18404,6 +18408,9 @@ function bindInput() {
   };
   c.addEventListener('pointerup', finish);
   c.addEventListener('pointercancel', finish);
+  // where the pointer hovers, for the hologram of what is armed (see updateHolo)
+  c.addEventListener('pointermove', (e) => { input.hx = e.clientX; input.hy = e.clientY; input.hover = true; });
+  c.addEventListener('pointerleave', () => { input.hover = false; });
 
   c.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -18466,6 +18473,127 @@ function drawAim() {
 }
 
 function hideAim() { $('an-aim').style.display = 'none'; }
+
+/* ---------------------------------------------------------------- hologram */
+/*
+ * While something is armed to be placed, a hologram of it rides under the
+ * pointer, the way a building game shows where a thing will go: a see-through
+ * blue copy of the body at its real drawn size, a line out to what it will
+ * orbit, the ring of the circular orbit it would be given there, and beside the
+ * pointer how far that is and how long the orbit takes. Drag to throw it and
+ * the hologram stays where it will appear (the ring goes: it will not be
+ * circular any more).
+ */
+const HOLO_VERT = `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec3 vN; varying vec3 vV;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vN = normalize(normalMatrix * normal); vV = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+  #include <logdepthbuf_vertex>
+}`;
+const HOLO_FRAG = `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+uniform vec3 uCol; uniform float uT;
+varying vec3 vN; varying vec3 vV;
+void main() {
+  #include <logdepthbuf_fragment>
+  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+  float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 0.9 - uT * 7.0);
+  float a = 0.10 + 0.85 * rim + 0.10 * scan;
+  gl_FragColor = vec4(uCol * (0.55 + 0.9 * rim + 0.25 * scan), a);
+}`;
+const holo = { g: null };
+const _hoP = new THREE.Vector3(), _hoN = new THREE.Vector3(), _hoV = new THREE.Vector3();
+
+function buildHolo() {
+  const g = new THREE.Group();
+  const col = new THREE.Color(0x5b9dff);
+  const ball = new THREE.Mesh(SPHERE, new THREE.ShaderMaterial({
+    uniforms: { uCol: { value: col }, uT: { value: 0 } }, vertexShader: HOLO_VERT, fragmentShader: HOLO_FRAG,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  ball.renderOrder = 9;
+  // the ring of the orbit, a unit circle laid in the xz plane, turned and scaled into place
+  const ringPts = [];
+  for (let i = 0; i <= 160; i++) { const a = i / 160 * TAU; ringPts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))); }
+  const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ringPts),
+    new THREE.LineDashedMaterial({ color: col, transparent: true, opacity: 0.75, dashSize: 0.012, gapSize: 0.008, depthWrite: false }));
+  ring.computeLineDistances();
+  ring.renderOrder = 9;
+  // the line out to what it will orbit
+  const link = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3)),
+    new THREE.LineDashedMaterial({ color: col, transparent: true, opacity: 0.9, dashSize: 1, gapSize: 1, depthWrite: false }));
+  link.renderOrder = 9;
+  link.frustumCulled = false; ring.frustumCulled = false;
+  g.add(ball, ring, link);
+  scene.add(g);
+  holo.g = g; holo.ball = ball; holo.ring = ring; holo.link = link;
+}
+
+function hideHolo() {
+  if (holo.g) holo.g.visible = false;
+  const t = $('an-holo-tag'); if (t && t.style.display !== 'none') t.style.display = 'none';
+}
+
+function updateHolo() {
+  const type = input.armed, def = type && TYPES[type];
+  const placing = input.mode === 'place' && input.placePos;
+  const hovering = input.hover && input.pointers.size === 0;
+  if (!def || land.b || document.body.classList.contains('modal-open') || (!placing && !hovering) ||
+      def.kind === 'bary' || def.kind === 'uni' || def.kind === 'gal') { hideHolo(); return; }
+  if (!holo.g) buildHolo();
+  const pos = placing ? input.placePos : snapToGrid(screenToWorld(input.hx, input.hy));
+  if (!pos || !isFinite(pos.x)) { hideHolo(); return; }
+  holo.g.visible = true;
+  // the body, at the size it will be drawn (never smaller than a few pixels, so it can be seen)
+  const r = visRadius({ kind: def.kind || 'body', r: trueRadius(type, def.mass), look: 1 });
+  const wpp = worldPerPixel(Math.max(camDist(pos), 1e-18));
+  holo.ball.position.copy(pos);
+  holo.ball.scale.setScalar(Math.max(r, 7 * wpp));
+  holo.ball.material.uniforms.uT.value = performance.now() / 1000;
+
+  const P = dominantAt(pos, null);
+  const tag = $('an-holo-tag');
+  const sx = placing ? input.x0 : input.hx, sy = placing ? input.y0 : input.hy;
+  if (!P || !P.alive || !(P.m > 0)) {
+    holo.ring.visible = false; holo.link.visible = false;
+    tag.style.display = 'none';
+    return;
+  }
+  const rel = _hoP.copy(pos).sub(P.p), d = rel.length();
+  // the line out to it
+  const a = holo.link.geometry.attributes.position;
+  a.setXYZ(0, P.p.x, P.p.y, P.p.z); a.setXYZ(1, pos.x, pos.y, pos.z); a.needsUpdate = true;
+  holo.link.geometry.computeBoundingSphere();
+  holo.link.material.dashSize = holo.link.material.gapSize = 6 * wpp;
+  holo.link.computeLineDistances();
+  holo.link.visible = true;
+  // the ring of the circular orbit it would be given here (the way it would go round)
+  const dragged = placing && Math.hypot(input.x - input.x0, input.y - input.y0) >= 6;
+  if (!dragged && d > 0) {
+    const v = circularVelocity(P, pos).sub(P.v);
+    _hoN.copy(rel).cross(v);
+    if (_hoN.lengthSq() < 1e-30) _hoN.set(0, 1, 0);
+    _hoN.normalize();
+    holo.ring.position.copy(P.p);
+    holo.ring.quaternion.setFromUnitVectors(_YAXIS, _hoN);
+    holo.ring.scale.setScalar(d);
+    holo.ring.material.dashSize = 0.012; holo.ring.material.gapSize = 0.008;
+    holo.ring.visible = true;
+  } else holo.ring.visible = false;
+  // how far, and how long the orbit takes
+  const mu = G * settings.gravity * (pullMass(P, d) + def.mass);
+  const T = TAU * Math.sqrt(d * d * d / Math.max(mu, 1e-30));
+  $('an-holo-d').textContent = fmtDist(d) + ' from ' + P.name;
+  $('an-holo-o').textContent = 'orbit ' + (T >= 365.25 ? prec(T / 365.25, 3) + (T < 365.25 * 1.0005 ? ' year' : ' years') : fmtSpan(T));
+  const tx = sx + 16, ty = sy + 22;
+  $('an-holo-d').setAttribute('x', tx); $('an-holo-d').setAttribute('y', ty);
+  $('an-holo-o').setAttribute('x', tx); $('an-holo-o').setAttribute('y', ty + 15);
+  tag.style.display = '';
+}
 
 /* ------------------------------------------------------------------ tools */
 /*
@@ -23338,6 +23466,7 @@ function loop(now) {
   if (coreGlows.length) updateCoreGlows(realDt);
   updateBarycentres();
   if (barys.length) updateBarys(simDt);
+  updateHolo();
   lodSwap(true);
   try { renderFrame(); } finally { lodSwap(false); }
   if (settings.movie) drawFlares();
