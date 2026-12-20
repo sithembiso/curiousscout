@@ -17350,6 +17350,93 @@ function refreshStarCache() {
   for (const e of supernovae) if (e.lum > 1e-3) sim.starCache.push(e);
 }
 
+/* -------------------------------------------------------------- dust storms */
+/*
+ * Mars is a dusty world with a thin wind, and the dust gets up. Most of the time
+ * there are local storms: tan patches drifting across the plains. But every few
+ * Mars years one of them runs away: it spreads, joins others, and within weeks
+ * the whole planet is wrapped in a tan haze that hides every feature on it (the
+ * 2018 storm that ended the Opportunity rover). Then over months it settles out
+ * and the ground comes back. A Desert World does the same. It needs air to lift
+ * the dust: strip the atmosphere off and the storms stop.
+ *
+ * The dust is a sheet a little above the ground, lit like clouds, and it drifts
+ * faster than the world turns. How much of it shows is a threshold on its
+ * pattern, so a storm grows out from where the dust already is, rather than
+ * fading in evenly.
+ */
+const DUST_SURF = new Set(['mars', 'desert']);
+const DUST_LOCAL = 0.2;           // the share of the sky dusty on an ordinary day
+const DUST_EVERY = 500;           // days: how long, on average, between global storms
+const DUST_GROW = 25, DUST_HOLD = 60, DUST_SETTLE = 90;   // days
+
+function dustTexture() {
+  const W = 512, H = 256, cv = newCanvas(W, H), ctx = cv.getContext('2d');
+  const img = ctx.createImageData(W, H), d = img.data;
+  const big = fbm3(9101, 2.2, 4), fine = fbm3(9133, 9, 3), streak = fbm3(9161, 5, 3);
+  for (let y = 0; y < H; y++) {
+    const th = (y + 0.5) / H * Math.PI, st = Math.sin(th), cy = Math.cos(th);
+    for (let x = 0; x < W; x++) {
+      const ph = (x + 0.5) / W * TAU, px = -Math.cos(ph) * st, pz = Math.sin(ph) * st;
+      // billowing fronts, combed into long east-west streaks by the wind
+      const n = big(px, cy, pz) * 0.62 + streak(px * 0.6, cy * 2.2, pz * 0.6) * 0.23 + fine(px, cy, pz) * 0.15;
+      const a = clamp((n - 0.3) / 0.42, 0, 1);
+      const shade = 0.86 + 0.28 * fine(pz, px, cy);
+      const i = (y * W + x) * 4;
+      d[i] = 206 * shade; d[i + 1] = 150 * shade; d[i + 2] = 104 * shade; d[i + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
+function updateDust(b, def, p, simDt, tiny) {
+  const dusty = b.kind === 'body' && DUST_SURF.has(def.surf) && !!atmoOf(b);
+  if (!dusty) { if (p.dust) p.dust.visible = false; b.storm = null; return; }
+  // the weather, on the game clock
+  const S = b.storm || (b.storm = { phase: 'calm', t: 0, wob: Math.random() * TAU });
+  if (simDt > 0) {
+    S.t += simDt;
+    if (S.phase === 'calm' && Math.random() < simDt / DUST_EVERY) {
+      S.phase = 'grow'; S.t = 0; S.hold = DUST_HOLD * rnd(0.6, 1.5);
+      if (!b.rubble) toast('A dust storm is spreading across ' + b.name);
+    } else if (S.phase === 'grow' && S.t > DUST_GROW) { S.phase = 'hold'; S.t = 0; }
+    else if (S.phase === 'hold' && S.t > S.hold) { S.phase = 'settle'; S.t = 0; }
+    else if (S.phase === 'settle' && S.t > DUST_SETTLE) { S.phase = 'calm'; S.t = 0; }
+  }
+  // local storms come and go; a global one swallows the planet
+  const local = DUST_LOCAL + 0.08 * Math.sin(sim.time / 37 + S.wob);
+  const g = S.phase === 'grow' ? smoothstep(clamp(S.t / DUST_GROW, 0, 1))
+    : S.phase === 'hold' ? 1 : S.phase === 'settle' ? 1 - smoothstep(clamp(S.t / DUST_SETTLE, 0, 1)) : 0;
+  S.cover = lerp(local, 0.97, g);
+  if (tiny) { if (p.dust) p.dust.visible = false; return; }
+  if (!p.dust) {
+    const mat = new THREE.MeshStandardMaterial({
+      map: cachedTexture('dust', dustTexture), transparent: true, depthWrite: false, roughness: 1, metalness: 0
+    });
+    const U = mat.userData.dustU = { uCut: { value: 0.8 }, uOp: { value: 0.9 } };
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uCut = U.uCut; sh.uniforms.uOp = U.uOp;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uCut, uOp;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.a = smoothstep(uCut - 0.14, uCut + 0.14, diffuseColor.a) * uOp;`);
+    };
+    mat.customProgramCacheKey = () => 'dust';
+    p.dust = new THREE.Mesh(SPHERE, mat);
+    p.dust.renderOrder = 2;
+    b.obj.add(p.dust);
+  }
+  const D = p.dust, U = D.material.userData.dustU;
+  U.uCut.value = 1 - S.cover;
+  U.uOp.value = lerp(0.82, 0.96, g);
+  const r = visRadius(b);
+  D.scale.setScalar(r * (1.012 + reliefTop(b.type)));
+  // the wind carries it round a little faster than the ground turns
+  D.rotation.y = b.rot * 1.06 + S.wob;
+  D.visible = true;
+}
+
 /* -------------------------------------------------------------- impact hue */
 /*
  * A hit heats the whole surface of the world it lands on, and the surface shows
@@ -17857,6 +17944,7 @@ function updateVisuals(realDt, simDt) {
     if (p.surf && !tiny) p.surf.rotation.y = b.rot;
     if (p.storm) { p.storm.visible = !tiny; if (!tiny) p.storm.rotation.y = b.rot + GAS_T.value * (b.stormDrift || 0); }
     if (p.cloud) p.cloud.rotation.y = b.rot * 1.12;
+    updateDust(b, def, p, simDt, tiny);
     /* Standing on the ground you are INSIDE the cloud shell, looking up at its
        underside — which is the side a sphere normally doesn't draw. So while
        you are landed here, the clouds show their inside instead. */
