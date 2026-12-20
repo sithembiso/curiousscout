@@ -18100,8 +18100,17 @@ const input = {
  * camera is too close to edge-on, fall back to a plane facing the camera.
  */
 function screenToWorld(sx, sy) {
-  raycaster.setFromCamera(new THREE.Vector2((sx / VIEW.w) * 2 - 1, -(sy / VIEW.h) * 2 + 1), camera);
+  /* The ray is cast from the camera as it is drawn, round the point the scene is
+     drawn about (view.origin), and then moved back out into the world. Casting
+     from the camera object itself gave a different answer depending on when it
+     was asked: between frames it is still set up the way the last frame was
+     drawn, relative to that point, so anything placed from a click or under the
+     pointer landed off to one side whenever the view was centred away from the
+     middle of the universe. */
+  syncRelCam();
+  raycaster.setFromCamera(new THREE.Vector2((sx / VIEW.w) * 2 - 1, -(sy / VIEW.h) * 2 + 1), relCam);
   const ray = raycaster.ray;
+  ray.origin.add(view.origin);
   if (Math.abs(ray.direction.y) > 0.10) {
     const t = (view.target.y - ray.origin.y) / ray.direction.y;
     if (t > 0 && t < view.dist * 40) return ray.origin.clone().addScaledVector(ray.direction, t);
