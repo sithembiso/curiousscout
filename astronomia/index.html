@@ -6295,6 +6295,29 @@ const snPhotoT = (age) => lerp(16000, 4200, clamp(age / 110, 0, 1));
    against real supernovae, and it stays that way. This only opens the
    aperture. */
 const SN_GLOW = 3;
+// How bright a supernova is drawn, as a share of how it used to be (all of it: flash, shell, cloud)
+const SN_DIM = 0.85;
+/** The starburst of a blazing point of light: a hot core and four long, thin
+    rays (and four faint ones between), the way a camera sees the brightest stars. */
+let TEX_SPIKES = null;
+function spikesTexture() {
+  const S = 512, cv = newCanvas(S, S), ctx = cv.getContext('2d'), c = S / 2;
+  const core = ctx.createRadialGradient(c, c, 0, c, c, S * 0.16);
+  core.addColorStop(0, 'rgba(255,255,255,1)'); core.addColorStop(0.25, 'rgba(255,255,255,0.55)'); core.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = core; ctx.fillRect(0, 0, S, S);
+  ctx.globalCompositeOperation = 'lighter';
+  const ray = (ang, len, w, a) => {
+    ctx.save(); ctx.translate(c, c); ctx.rotate(ang);
+    const g = ctx.createLinearGradient(-len, 0, len, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,' + a + ')'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(-len, 0); ctx.lineTo(0, -w); ctx.lineTo(len, 0); ctx.lineTo(0, w); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  };
+  ray(0, c, S * 0.012, 0.9); ray(Math.PI / 2, c, S * 0.012, 0.9);
+  ray(Math.PI / 4, c * 0.55, S * 0.006, 0.35); ray(-Math.PI / 4, c * 0.55, S * 0.006, 0.35);
+  return new THREE.CanvasTexture(cv);
+}
 
 const SN_STALL = 6e4;
 
@@ -7276,7 +7299,9 @@ function updateSupernovae(simDt) {
 const SN_VERT = `
   varying vec3 vN;
   varying vec3 vV;
+  varying vec3 vP;
   void main() {
+    vP = position;
     vN = normalize(normalMatrix * normal);
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vV = -mv.xyz;
@@ -7287,15 +7312,29 @@ const SN_FRAG = `
   uniform vec3 uInner;
   uniform vec3 uOuter;
   uniform float uOp;
+  uniform float uSeed;
   varying vec3 vN;
   varying vec3 vV;
+  varying vec3 vP;
+  float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)) + uSeed) * 43758.5453); }
+  float n3(vec3 p) {
+    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
   void main() {
     // Limb brightening. The ejecta is a thin skin, so a sightline near the edge
     // passes through far more of it than one straight through the middle —
     // which is why real remnants look like rings rather than filled discs.
-    float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-    float rim = pow(clamp(f, 0.0, 1.0), 3.0);
-    gl_FragColor = vec4(mix(uInner, uOuter, clamp(f, 0.0, 1.0)) * (rim * 2.2 + 0.03) * uOp, 1.0);
+    float f = clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
+    // ...but a skin of gas has no hard edge: it thins away right at the limb
+    float rim = pow(f, 2.2) * (1.0 - smoothstep(0.62, 1.0, f));
+    // and it is torn into filaments and knots, not a smooth sheet
+    float fil = n3(vP * 3.5) * 0.55 + n3(vP * 8.0) * 0.30 + n3(vP * 19.0) * 0.15;
+    fil = smoothstep(0.32, 0.78, fil);
+    vec3 col = mix(uInner, uOuter, f);
+    // (bright enough to blaze, not so bright that the whole ball maxes out at white)
+    gl_FragColor = vec4(col * (rim * 1.0 * (0.25 + 1.1 * fil) + 0.04 * fil) * uOp, 1.0);
   }`;
 
 /* Nebulosity. Sized in *world* units rather than screen pixels, so flying
@@ -7701,7 +7740,8 @@ function buildSNVisual(e) {
     uniforms: {
       uInner: { value: new THREE.Color(1, 0.45, 0.24) },
       uOuter: { value: new THREE.Color(0.62, 0.8, 1) },
-      uOp: { value: 1 }
+      uOp: { value: 1 },
+      uSeed: { value: Math.random() * 100 }
     },
     vertexShader: SN_VERT, fragmentShader: SN_FRAG,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -7753,8 +7793,16 @@ function buildSNVisual(e) {
   boom.renderOrder = 9;
   g.add(boom);
 
+  // the starburst over the blaze, for its brightest weeks
+  const spikes = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: TEX_SPIKES || (TEX_SPIKES = spikesTexture()), blending: THREE.AdditiveBlending, transparent: true,
+    depthWrite: false, depthTest: false, rotation: Math.random() * 0.6 - 0.3
+  }));
+  spikes.renderOrder = 9;
+  g.add(spikes);
+
   scene.add(g);
-  e.obj = g; e.shell = shell; e.neb = neb; e.core = core; e.boom = boom;
+  e.obj = g; e.shell = shell; e.neb = neb; e.core = core; e.boom = boom; e.spikes = spikes;
 }
 
 function updateSNVisual(e) {
@@ -7775,7 +7823,7 @@ function updateSNVisual(e) {
   const puff = clamp((e.age - 10) / 40, 0, 1);
   const skin = (1 - puff) * fade;
   e.shell.scale.setScalar(Math.max(e.radius, 1e-6));
-  e.shell.material.uniforms.uOp.value = skin * 0.85 * SN_GLOW;
+  e.shell.material.uniforms.uOp.value = skin * 0.85 * SN_GLOW * SN_DIM;
   e.shell.material.uniforms.uInner.value.copy(e.lightColor);
   e.shell.visible = skin > 0.012 && big;
 
@@ -7802,9 +7850,10 @@ function updateSNVisual(e) {
     // goes flat white — thin it as the camera goes in, so whatever sits in the
     // middle (the Trapezium in Orion, a pulsar) can still be seen.
     const inside = clamp(camDist(e.p) / R, 0.2, 1);
-    u.uOp.value = puff * Math.max(fade, 0.65) * 1.15 * SN_GLOW * (e.dim || 1) * inside;
+    u.uOp.value = puff * Math.max(fade, 0.65) * 0.72 * SN_GLOW * SN_DIM * (e.dim || 1) * inside;
     e.neb.visible = puff > 0.01 && big;
-    if (e.heart) e.heart.material.opacity = Math.min(1, puff * Math.max(fade, 0.65) * 1.2 * SN_GLOW * (e.dim || 1) * inside);
+    // (the glow at the heart only half as strong: at full strength it bleached the middle of the cloud to plain white)
+    if (e.heart) e.heart.material.opacity = Math.min(1, puff * Math.max(fade, 0.65) * 0.4 * SN_GLOW * SN_DIM * (e.dim || 1) * inside);
   }
 
   // The glowing photosphere, as bright as the light curve says — with a pixel
@@ -7817,14 +7866,27 @@ function updateSNVisual(e) {
     // sqrt(3) times the radius.
     const wide = Math.sqrt(SN_GLOW);
     e.core.scale.setScalar(Math.max(e.radius * 0.5, 26 * wpp) * (0.35 + lit * 0.95) * wide);
-    e.core.material.color.copy(e.lightColor);
-    e.core.material.opacity = Math.min(1, lit * 0.95 * SN_GLOW);
+    e.core.material.color.copy(e.lightColor).multiplyScalar(SN_DIM);
+    e.core.material.opacity = Math.min(0.75, lit * 0.7 * SN_GLOW);
+  }
+  // the starburst: long rays while it blazes, shrinking and fading as it does
+  if (e.spikes) {
+    const sp = lit;
+    e.spikes.visible = sp > 0.03;
+    if (e.spikes.visible) {
+      // the rays reach well past the fireball, so they read as light, not as part of the ball
+      e.spikes.scale.setScalar(Math.max(e.radius * 4.5, 160 * wpp) * (0.45 + 0.75 * sp));
+      e.spikes.material.color.copy(e.lightColor).multiplyScalar(SN_DIM);
+      e.spikes.material.opacity = Math.min(1, sp * 0.95);
+    }
   }
 
   const bo = clamp(1 - e.age / 1.2, 0, 1);
   e.boom.visible = bo > 0.012;
   if (e.boom.visible) {
-    e.boom.material.opacity = Math.min(1, bo * bo * SN_GLOW);
+    // the first flash: a soft wash of the blast's own colour, not a solid white disc over everything
+    e.boom.material.opacity = Math.min(0.28, bo * bo * 0.5);
+    e.boom.material.color.copy(e.lightColor).multiplyScalar(SN_DIM);
     e.boom.scale.setScalar(Math.max(e.radius * 2.2, 90 * wpp) * (0.5 + (1 - bo) * 2.4) * Math.sqrt(SN_GLOW));
   }
 }
@@ -7833,7 +7895,7 @@ function disposeSN(e) {
   if (!e.obj) return;
   scene.remove(e.obj);
   e.obj.traverse(o => { if (o.material) o.material.dispose(); });
-  e.obj = null; e.shell = null; e.neb = null; e.core = null; e.boom = null; e.heart = null;
+  e.obj = null; e.shell = null; e.neb = null; e.core = null; e.boom = null; e.heart = null; e.spikes = null;
 }
 
 
@@ -11466,8 +11528,8 @@ function addScar(b, worldDir, size, vRel, waveSize) {
   const n = localOnBody(b, worldDir);
   b.scars = b.scars || [];
   // age 0: bright yellow. Over SCAR_COOL days it fades to maroon.
+  // (always round: a mark is a plain yellow circle, however the impactor came in)
   const mark = { n: [n.x, n.y, n.z], s: clamp(size, 0.10, 1.15), roll: Math.random() * TAU, age: 0 };
-  slantScar(b, mark, worldDir, vRel);
   b.scars.push(mark);
   // Oldest marks are buried by later resurfacing; keep the panel honest by
   // counting every one, but only ever draw the most recent handful.
@@ -11658,7 +11720,7 @@ function scarCapGeometry(b, sc, lift, list) {
   /* A slanted hit: line the spot up with the way the impactor was going,
      stretch it along that line, narrow it a little across, and slide its
      middle downrange of the point of impact. */
-  const e = sc.e || 0;
+  const e = 0;            // (collision marks are plain circles now, even ones saved slanted)
   if (e > 0 && sc.d) {
     const dd = new THREE.Vector3(sc.d[0], sc.d[1], sc.d[2]);
     dd.addScaledVector(n, -dd.dot(n));
@@ -11754,12 +11816,26 @@ function carveCraters(b) {
   p.surf.geometry = g;
 }
 
+/** A collision mark: a yellow circle, a filled disc with a crisper, brighter
+    rim, softened by a pixel or two at the edge so it does not shimmer. White
+    here; the material colours it. */
+function circleMarkTexture() {
+  const S = 256, cv = newCanvas(S, S), ctx = cv.getContext('2d'), c = S / 2;
+  const R = S * 0.46;
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.beginPath(); ctx.arc(c, c, R, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,1)';
+  ctx.lineWidth = S * 0.05;
+  ctx.beginPath(); ctx.arc(c, c, R - S * 0.025, 0, TAU); ctx.stroke();
+  return cv;
+}
+
 function buildScars(b) {
   const p = b.parts;
   if (!p || !p.surf || !b.scars) return;
   if (p.scars) for (const sk of p.scars) {
     p.surf.remove(sk.pit); sk.pit.material.dispose(); sk.pit.geometry.dispose();
-    p.surf.remove(sk.fire); sk.fire.material.dispose(); sk.fire.geometry.dispose();
+    if (sk.fire) { p.surf.remove(sk.fire); sk.fire.material.dispose(); sk.fire.geometry.dispose(); }
   }
   p.scars = [];
   carveCraters(b);
@@ -11776,10 +11852,8 @@ function buildScars(b) {
   const clear = 0.002 + reliefOf(b.type) * 0.020;
 
   for (const sc of b.scars) {
-    // each mark one of a few splash shapes, the same one every time it is rebuilt
-    const vi = Math.floor(hash01(sc.roll * 1000, 3) * SCAR_VARIANTS);
-    const tex = cachedTexture('spot:' + vi, () => spotTexture(4711 + vi * 97, 256));
-    const hot = cachedTexture('scarfire:' + vi, () => scarFireTexture(4711 + vi * 97, 256));
+    // a plain yellow circle (coloured in paintScars)
+    const tex = cachedTexture('scarcircle', circleMarkTexture);
     // The spot itself, coloured by its age in paintScars.
     const mat = new THREE.MeshBasicMaterial({
       map: tex, transparent: true, depthWrite: false, opacity: 0, side: THREE.DoubleSide,
@@ -11788,17 +11862,7 @@ function buildScars(b) {
     const pit = new THREE.Mesh(scarCapGeometry(b, sc, clear, list), mat);
     p.surf.add(pit);        // a child of the mesh, so it turns with the world
 
-    /* The fire, additive so it reads as light rather than paint, and standing a
-       shade further out so it glows over the crater instead of fighting it. */
-    const fmat = new THREE.MeshBasicMaterial({
-      map: hot, transparent: true, depthWrite: false, opacity: 0, side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
-    });
-    const fire = new THREE.Mesh(scarCapGeometry(b, sc, clear + 0.004, list), fmat);
-    p.surf.add(fire);
-
-    p.scars.push({ sc: sc, pit: pit, fire: fire });
+    p.scars.push({ sc: sc, pit: pit, fire: null });
   }
   paintScars(b);
 }
@@ -11850,22 +11914,12 @@ function paintScars(b) {
     const t = clamp(age / SCAR_COOL, 0, 1);
     if (age < SCAR_LAST) anyHot = true;
 
-    // The spot: yellow when it lands, fading through orange to maroon…
-    let c = ramp(SCAR_RAMP, t);
-    // …then weathering away into the ground, until only a faint ghost is left
+    // The mark: a plain yellow circle, that slowly fades to a faint one as it weathers
     const w = smoothstep(clamp((age - SCAR_COOL) / SCAR_FADE, 0, 1));
-    if (w > 0) c = mix(c, groundColour(b), w);
-    // (given as screen colours, so converted for the renderer's sRGB output)
-    sk.pit.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear();
-    // (and see-through as it goes: the mark is not lit like the ground, so it
-    // has to give way to it rather than try to match it)
-    sk.pit.material.opacity = 0.06 + 0.84 * Math.pow(1 - w, 1.6);
+    sk.pit.material.color.setRGB(1, 0.82, 0.16).convertSRGBToLinear();
+    sk.pit.material.opacity = 0.25 + 0.65 * (1 - w);
     sk.pit.visible = true;
-    // A yellow glow on top while it is fresh, fading away as it cools.
-    const lit = Math.pow(1 - t, 1.7);
-    sk.fire.material.color.setRGB(1, 1, 1);            // the texture carries the colour
-    sk.fire.material.opacity = lit * 0.8;
-    sk.fire.visible = lit > 0.004;
+    void t;
   }
   return anyHot;
 }
@@ -15009,7 +15063,7 @@ function disposeVisual(b, keepTrail) {
   if (b.parts && b.parts.core) b.parts.core.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   // Each crater cap is cut for this body's own surface, so it goes too.
   if (b.parts && b.parts.scars) {
-    for (const sk of b.parts.scars) { sk.pit.geometry.dispose(); sk.fire.geometry.dispose(); }
+    for (const sk of b.parts.scars) { sk.pit.geometry.dispose(); if (sk.fire) sk.fire.geometry.dispose(); }
   }
   if (b.ownGeo) b.ownGeo.dispose();
   if (b.carvedGeo) { b.carvedGeo.dispose(); b.carvedGeo = null; }   // the ground cut for this body's craters
