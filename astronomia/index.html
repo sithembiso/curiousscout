@@ -17417,22 +17417,55 @@ function startImpactHue(a, b, vImp) {
    with the ground's own colours: periwinkle over red rock comes out olive.) */
 function hueShader(mat) {
   if (mat.userData.hueU) return mat.userData.hueU;
-  const U = mat.userData.hueU = { uHue: { value: new THREE.Color() }, uHueW: { value: 0 } };
+  const U = mat.userData.hueU = { uHue: { value: new THREE.Color() }, uHueW: { value: 0 },
+    uBandW: { value: 0 }, uBandN: { value: 9 }, uBandWave: { value: 0.4 },
+    uBand1: { value: new THREE.Color() }, uBand2: { value: new THREE.Color() }, uBand3: { value: new THREE.Color() } };
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    sh.uniforms.uHue = U.uHue; sh.uniforms.uHueW = U.uHueW;
+    Object.assign(sh.uniforms, U);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uHue; uniform float uHueW;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
+      .replace('#include <common>', '#include <common>\nuniform vec3 uHue; uniform float uHueW;\n' +
+        'uniform float uBandW, uBandN, uBandWave; uniform vec3 uBand1, uBand2, uBand3;')
+      // (after the colour is read and tinted: a gas giant's own swirl shader rewrites the map read itself)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      #ifdef USE_MAP
+      if (uBandW > 0.0) {
+        // painted bands, by latitude, wavering east to west, in three colours in turn
+        float lat = vUv.y;
+        float wob = (sin(vUv.x * 18.85 + lat * 41.0) * 0.6 + sin(vUv.x * 43.98 - lat * 23.0) * 0.4) * uBandWave * 0.012;
+        float x = (lat + wob) * uBandN;
+        float i = floor(x), f = fract(x);
+        float m0 = mod(i, 3.0), m1 = mod(i + 1.0, 3.0);
+        vec3 ca = m0 < 0.5 ? uBand1 : m0 < 1.5 ? uBand2 : uBand3;
+        vec3 cb = m1 < 0.5 ? uBand1 : m1 < 1.5 ? uBand2 : uBand3;
+        vec3 bc = mix(ca, cb, smoothstep(0.78, 1.0, f));
+        float bl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(diffuseColor.rgb, bc * (0.6 + 0.8 * bl), uBandW);
+      }
+      #endif
       if (uHueW > 0.0) {
         float hueL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         diffuseColor.rgb = mix(diffuseColor.rgb, uHue * (0.55 + 1.1 * hueL), uHueW);
       }`);
   };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '+hue';
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '+hue+bands';
   mat.needsUpdate = true;
   return U;
+}
+
+/** A gas giant's own bands, if it has been given some (CUSTOMISE): how many,
+    how strongly they show over its clouds, how much they waver, three colours. */
+const _bandC = new THREE.Color();
+function applyBands(b, mat) {
+  const B = b.bands;
+  if (!B) { if (mat.userData.hueU) mat.userData.hueU.uBandW.value = 0; return; }
+  const U = hueShader(mat);
+  U.uBandW.value = clamp(B.w, 0, 1);
+  U.uBandN.value = B.n;
+  U.uBandWave.value = B.wave;
+  const set = (u, hex) => { const c = hexRgb(hex); u.value.setRGB(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear(); };
+  set(U.uBand1, B.c[0]); set(U.uBand2, B.c[1]); set(U.uBand3, B.c[2]);
 }
 
 function impactHue(b, mat, simDt) {
@@ -17969,6 +18002,7 @@ function updateVisuals(realDt, simDt) {
       }
       // the colour of a fresh impact, cooling back to the surface's own
       impactHue(b, mat, simDt);
+      applyBands(b, mat);
     }
 
     // ---- the living layer fading in or out over a terraformed world
@@ -18521,7 +18555,7 @@ function bindInput() {
   c.addEventListener('pointerup', finish);
   c.addEventListener('pointercancel', finish);
   // where the pointer hovers, for the hologram of what is armed (see updateHolo)
-  c.addEventListener('pointermove', (e) => { input.hx = e.clientX; input.hy = e.clientY; input.hover = true; });
+  c.addEventListener('pointermove', (e) => { input.hx = e.clientX; input.hy = e.clientY; input.hover = true; input.hbtn = e.buttons; });
   c.addEventListener('pointerleave', () => { input.hover = false; });
 
   c.addEventListener('wheel', (e) => {
@@ -18652,8 +18686,13 @@ function hideHolo() {
 
 function updateHolo() {
   const type = input.armed, def = type && TYPES[type];
-  const placing = input.mode === 'place' && input.placePos;
-  const hovering = input.hover && input.pointers.size === 0;
+  /* It follows the pointer. Only while the button is actually held down, dragging
+     out a throw, does it stay put where the body will appear: going by the button
+     itself, not by the game's own record of presses, so a press that ended off
+     the canvas (and never reported its release) can not leave it stuck. */
+  const held = (input.hbtn & 1) === 1 && input.pointers.size > 0;
+  const placing = held && input.mode === 'place' && input.placePos;
+  const hovering = input.hover && !placing;
   if (!def || land.b || document.body.classList.contains('modal-open') || (!placing && !hovering) ||
       def.kind === 'bary' || def.kind === 'uni' || def.kind === 'gal') { hideHolo(); return; }
   if (!holo.g) buildHolo();
@@ -19451,6 +19490,25 @@ function customiseHTML(b) {
     }
   }
 
+  /* ---- bands (gas giants) ---------------------------------------------- */
+  if (!hole && !def.star && GASSY_SURF.has(def.surf)) {
+    const B = b.bands;
+    h += '<div class="an-sub">Bands</div>' + tgl('is-bands-on', 'Paint my own bands', '');
+    if (B) {
+      h += '<div class="an-field"><label>How many <b id="is-bn-v"></b></label>' +
+        '<input type="range" id="is-bn" min="2" max="40" step="1" value="' + B.n + '"></div>' +
+        '<div class="an-field"><label>How strongly <b id="is-bw-v"></b></label>' +
+        '<input type="range" id="is-bw" min="0" max="100" step="1" value="' + Math.round(B.w * 100) + '"></div>' +
+        '<div class="an-field"><label>How wavy <b id="is-bwave-v"></b></label>' +
+        '<input type="range" id="is-bwave" min="0" max="100" step="1" value="' + Math.round(B.wave * 100) + '"></div>' +
+        '<div class="an-swatches">' +
+        '<input type="color" id="is-bc1" value="' + B.c[0] + '">' +
+        '<input type="color" id="is-bc2" value="' + B.c[1] + '">' +
+        '<input type="color" id="is-bc3" value="' + B.c[2] + '"></div>' +
+        '<p class="an-note">The bands run round the planet by latitude, the three colours in turn, with its own clouds still showing through them.</p>';
+    }
+  }
+
   /* ---- rings ------------------------------------------------------------ */
   h += '<div class="an-sub">Rings</div>' +
     tgl('is-rings-on', 'Has rings', '');
@@ -19600,6 +19658,29 @@ function bindCustomise(b) {
       showT();
       updateInspectorStats();
     });
+  }
+
+  /* ---- bands ---- */
+  const bOn = $('is-bands-on');
+  if (bOn) {
+    bOn.classList.toggle('on', !!b.bands);
+    bOn.addEventListener('click', () => {
+      b.bands = b.bands ? null : { n: 9, w: 0.7, wave: 0.4, c: ['#f0e2c4', '#b5835a', '#e6c48e'] };
+      renderInspector();
+    });
+  }
+  if (b.bands && $('is-bn')) {
+    const B = b.bands;
+    const show = () => {
+      $('is-bn-v').textContent = B.n;
+      $('is-bw-v').textContent = Math.round(B.w * 100) + '%';
+      $('is-bwave-v').textContent = Math.round(B.wave * 100) + '%';
+    };
+    show();
+    on('is-bn', 'input', () => { B.n = +$('is-bn').value; show(); });
+    on('is-bw', 'input', () => { B.w = +$('is-bw').value / 100; show(); });
+    on('is-bwave', 'input', () => { B.wave = +$('is-bwave').value / 100; show(); });
+    for (let i = 0; i < 3; i++) on('is-bc' + (i + 1), 'input', () => { B.c[i] = $('is-bc' + (i + 1)).value; });
   }
 
   /* ---- surface tint ---- */
@@ -22926,7 +23007,7 @@ function saveUniverse() {
               ax: b.galAxis ? b.galAxis.toArray() : null }
           : null,
         st: b.stripped, m0: b.m0, sc: b.scars, sn: b.scarCount, sy: b.shy === true ? 1 : (b.shy || 0), lk: b.look || 1, ai: b.air,
-        tf: b.terra, tfo: b.terraOn, wa: b.water, pr: b.proto ? (b.protoIce ? 2 : 1) : 0, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, rs: b.resurfaced ? 1 : 0,
+        bd: b.bands || null, tf: b.terra, tfo: b.terraOn, wa: b.water, pr: b.proto ? (b.protoIce ? 2 : 1) : 0, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, rs: b.resurfaced ? 1 : 0,
         cl: b.kind === 'gas' ? { age: b.clumpAge, life: b.clumpLife, t: b.temp } : null,
         // A protoplanetary disc is saved with its star, not on its own.
         dc: b.disc && b.disc.alive
@@ -22970,6 +23051,7 @@ function loadUniverse() {
     if (s.sc && s.sc.length) { b.scars = s.sc; b.scarCount = s.sn || s.sc.length; buildScars(b); }
     // how much life it had and has lost, so an extinction still recovers after loading
     if (s.pr) { b.proto = true; b.protoIce = s.pr === 2; }
+    if (s.bd && s.bd.c) b.bands = s.bd;
     if (s.lp) b.lifePeak = s.lp;
     if (s.lh != null) b.lifeHit = s.lh;
     if (s.ex) b.extinct = true;
