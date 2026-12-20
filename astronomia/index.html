@@ -11527,7 +11527,7 @@ function addScar(b, worldDir, size, vRel, waveSize) {
   if (def.star || def.craft || GASSY_SURF.has(def.surf)) return null;
   const n = localOnBody(b, worldDir);
   b.scars = b.scars || [];
-  // age 0: bright yellow. Over SCAR_COOL days it fades to maroon.
+  // age 0: glowing yellow-orange; it cools over `cool` days, then fades away (see paintScars)
   // (always round: a mark is a plain yellow circle, however the impactor came in)
   const mark = { n: [n.x, n.y, n.z], s: clamp(size, 0.10, 1.15), roll: Math.random() * TAU, age: 0,
     // how long it glows: set by how fast the impactor was going, the same as the surface's colour (see startImpactHue)
@@ -11576,10 +11576,10 @@ const SCAR_COOL = 90;
 /* …and then how long the cold mark takes to weather into the ground around it
    (dust settling over it, the darkened rock wearing back to the colour of the
    rest), until only a faint ghost of it is left. */
-const SCAR_FADE = 150;
+const SCAR_FADE = 40;           // days, once cooled, for the yellow circle to fade away to nothing
 const SCAR_LAST = SCAR_COOL + SCAR_FADE;
 /** When a mark has finished changing: it has cooled and weathered to its faint circle. */
-const scarLast = (sc) => Math.max(SCAR_LAST, (sc.cool || SCAR_COOL) + SCAR_FADE);
+const scarLast = (sc) => (sc.cool || SCAR_COOL) + SCAR_FADE;
 
 /* A crater's shape, as fractions of its own radius. Real ones run about a fifth
    of their diameter deep with a rim a little above the surrounding ground. */
@@ -11949,15 +11949,16 @@ function paintScars(b) {
     /* A fresh crater glows: yellow-orange, cooling to orange, blood orange,
        red, velvet, maroon and periwinkle, over the time the impact's speed set,
        and the glow dims as it goes. Then it is a plain yellow circle, which
-       slowly weathers to a faint one. */
+       fades away until there is nothing left of it. */
     const cool = sk.sc.cool || SCAR_COOL;
     const k = clamp(age / cool, 0, 1);
     let c = ramp(IMPACT_HUE, k);
     if (k > 0.9) c = mix(c, [255, 209, 41], (k - 0.9) / 0.1);   // settling into the plain yellow circle
     const w = smoothstep(clamp((age - cool) / SCAR_FADE, 0, 1));
     sk.pit.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear();
-    sk.pit.material.opacity = k < 1 ? 0.92 : 0.25 + 0.65 * (1 - w);
-    sk.pit.visible = true;
+    // (then the circle fades right away, and the crater is gone: see coolScars)
+    sk.pit.material.opacity = k < 1 ? 0.92 : 0.92 * (1 - w);
+    sk.pit.visible = sk.pit.material.opacity > 0.004;
     if (sk.fire) {
       const lit = Math.pow(1 - k, 1.2);
       // while it is at its hottest the molten rock flickers, settling as it cools
@@ -11990,6 +11991,13 @@ function coolScars(simDt) {
     // One last repaint on the way past the finish line, then leave it alone.
     paintScars(b);
     b.scarsCold = !hot;
+    /* A mark that has faded right away is gone: the crater with it, ground and
+       all (the count of hits the world has taken stays). */
+    const left = b.scars.filter(sc => sc.age < scarLast(sc));
+    if (left.length < b.scars.length) {
+      b.scars = left;
+      if (b.parts) buildScars(b);
+    }
   }
 }
 
