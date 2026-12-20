@@ -11529,7 +11529,9 @@ function addScar(b, worldDir, size, vRel, waveSize) {
   b.scars = b.scars || [];
   // age 0: bright yellow. Over SCAR_COOL days it fades to maroon.
   // (always round: a mark is a plain yellow circle, however the impactor came in)
-  const mark = { n: [n.x, n.y, n.z], s: clamp(size, 0.10, 1.15), roll: Math.random() * TAU, age: 0 };
+  const mark = { n: [n.x, n.y, n.z], s: clamp(size, 0.10, 1.15), roll: Math.random() * TAU, age: 0,
+    // how long it glows: set by how fast the impactor was going, the same as the surface's colour (see startImpactHue)
+    cool: vRel ? clamp(HUE_DAYS * Math.pow(Math.max(vRel.length() / KMS, 1), 1.5), 2, 365.25 * 5) : SCAR_COOL };
   b.scars.push(mark);
   // Oldest marks are buried by later resurfacing; keep the panel honest by
   // counting every one, but only ever draw the most recent handful.
@@ -11576,6 +11578,8 @@ const SCAR_COOL = 90;
    rest), until only a faint ghost of it is left. */
 const SCAR_FADE = 150;
 const SCAR_LAST = SCAR_COOL + SCAR_FADE;
+/** When a mark has finished changing: it has cooled and weathered to its faint circle. */
+const scarLast = (sc) => Math.max(SCAR_LAST, (sc.cool || SCAR_COOL) + SCAR_FADE);
 
 /* A crater's shape, as fractions of its own radius. Real ones run about a fifth
    of their diameter deep with a rim a little above the surrounding ground. */
@@ -11830,6 +11834,24 @@ function circleMarkTexture() {
   return cv;
 }
 
+/** A crater's glow: a blazing ring at the rim of the mark (the middle of this
+    texture covers the mark, which is drawn 1.7 times smaller), the inside
+    filled with fainter light, and a halo spilling out past the rim. */
+function glowMarkTexture() {
+  const S = 256, cv = newCanvas(S, S), ctx = cv.getContext('2d'), c = S / 2;
+  const rim = S * 0.46 / 1.7;                     // where the mark's own rim falls
+  const g = ctx.createRadialGradient(c, c, 0, c, c, S * 0.5);
+  const at = rim / (S * 0.5);
+  g.addColorStop(0, 'rgba(255,255,255,0.55)');
+  g.addColorStop(at * 0.7, 'rgba(255,255,255,0.6)');
+  g.addColorStop(at * 0.93, 'rgba(255,255,255,1)');
+  g.addColorStop(at * 1.08, 'rgba(255,255,255,0.75)');
+  g.addColorStop(at * 1.6, 'rgba(255,255,255,0.18)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  return cv;
+}
+
 function buildScars(b) {
   const p = b.parts;
   if (!p || !p.surf || !b.scars) return;
@@ -11862,7 +11884,17 @@ function buildScars(b) {
     const pit = new THREE.Mesh(scarCapGeometry(b, sc, clear, list), mat);
     p.surf.add(pit);        // a child of the mesh, so it turns with the world
 
-    p.scars.push({ sc: sc, pit: pit, fire: null });
+    /* The glow: light, not paint (added on, so it shines on the night side and
+       is washed out by day), a bright ring and a halo spilling past the rim. */
+    const gmat = new THREE.MeshBasicMaterial({
+      map: cachedTexture('scarglow', glowMarkTexture), transparent: true, depthWrite: false, opacity: 0,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
+    });
+    const glow = new THREE.Mesh(scarCapGeometry(b, Object.assign({}, sc, { s: Math.min(sc.s * 1.7, 1.6) }), clear + 0.004, list), gmat);
+    p.surf.add(glow);
+
+    p.scars.push({ sc: sc, pit: pit, fire: glow });
   }
   paintScars(b);
 }
@@ -11910,15 +11942,31 @@ function paintScars(b) {
   let anyHot = false;
   for (const sk of p.scars) {
     // A scar restored from an old save has no age at all: treat it as old.
-    const age = sk.sc.age != null ? sk.sc.age : SCAR_LAST;
+    const age = sk.sc.age != null ? sk.sc.age : scarLast(sk.sc);
     const t = clamp(age / SCAR_COOL, 0, 1);
-    if (age < SCAR_LAST) anyHot = true;
+    if (age < scarLast(sk.sc)) anyHot = true;
 
-    // The mark: a plain yellow circle, that slowly fades to a faint one as it weathers
-    const w = smoothstep(clamp((age - SCAR_COOL) / SCAR_FADE, 0, 1));
-    sk.pit.material.color.setRGB(1, 0.82, 0.16).convertSRGBToLinear();
-    sk.pit.material.opacity = 0.25 + 0.65 * (1 - w);
+    /* A fresh crater glows: yellow-orange, cooling to orange, blood orange,
+       red, velvet, maroon and periwinkle, over the time the impact's speed set,
+       and the glow dims as it goes. Then it is a plain yellow circle, which
+       slowly weathers to a faint one. */
+    const cool = sk.sc.cool || SCAR_COOL;
+    const k = clamp(age / cool, 0, 1);
+    let c = ramp(IMPACT_HUE, k);
+    if (k > 0.9) c = mix(c, [255, 209, 41], (k - 0.9) / 0.1);   // settling into the plain yellow circle
+    const w = smoothstep(clamp((age - cool) / SCAR_FADE, 0, 1));
+    sk.pit.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear();
+    sk.pit.material.opacity = k < 1 ? 0.92 : 0.25 + 0.65 * (1 - w);
     sk.pit.visible = true;
+    if (sk.fire) {
+      const lit = Math.pow(1 - k, 1.2);
+      // while it is at its hottest the molten rock flickers, settling as it cools
+      const flick = 1 + 0.16 * (1 - k) * Math.sin(performance.now() / 140 + sk.sc.roll * 7)
+        * Math.sin(performance.now() / 410 + sk.sc.roll * 3);
+      sk.fire.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear();
+      sk.fire.material.opacity = Math.min(1, lit * 1.15 * flick);
+      sk.fire.visible = lit > 0.004;
+    }
     void t;
   }
   return anyHot;
@@ -11932,11 +11980,12 @@ function coolScars(simDt) {
     if (!b.alive || !b.scars || !b.scars.length || b.scarsCold) continue;
     let hot = false;
     for (const sc of b.scars) {
-      if (sc.age == null) { sc.age = SCAR_LAST; continue; }
-      if (sc.age < SCAR_LAST) sc.age = Math.min(sc.age + simDt, SCAR_LAST);
+      const last = scarLast(sc);
+      if (sc.age == null) { sc.age = last; continue; }
+      if (sc.age < last) sc.age = Math.min(sc.age + simDt, last);
       // Tested AFTER the step, so the frame that finishes the job is also the
       // frame that stops the work rather than the one after it.
-      if (sc.age < SCAR_LAST) hot = true;
+      if (sc.age < last) hot = true;
     }
     // One last repaint on the way past the finish line, then leave it alone.
     paintScars(b);
