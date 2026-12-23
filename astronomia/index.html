@@ -18940,15 +18940,15 @@ function pickBody(sx, sy) {
 }
 
 /* ---- far moons
- * A moon can be placed as far as 1/50 AU from its planet and still go round it.
- * That is further than a planet's own pull holds anything in real life (Earth's
- * Hill sphere, where its pull beats the Sun's tide, ends at about 1/100 AU), so
- * a moon placed out there is held: it feels the same pull from the Sun and
+ * A moon can be placed as far as 1,000,000 km from its planet and still go round it.
+ * Only the inner half of a planet's Hill sphere counts as its own otherwise (for
+ * Earth, about 750,000 km), and out near the sphere's edge the Sun's tide soon
+ * pulls a moon away. So a moon placed within reach is held: it feels the same pull from the Sun and
  * everything else that its planet does, so nothing tears it away, and it goes
  * round its planet on its planet's gravity alone. It lets go if it is flung
  * free of its planet, wanders past the reach, or its planet is gone.
  */
-const MOON_REACH = AU / 50;
+const MOON_REACH = 1;                 // 1,000,000 km (1 Gm)
 const MOON_MASS_RATIO = 10;          // a planet must be this many times heavier than its moon
 
 /** The planet a body of this mass placed here would be a moon of, or null. */
@@ -18961,7 +18961,7 @@ function moonHostAt(pos, mass, exclude) {
     if (!def || def.star) continue;
     if (!(b.m >= mass * MOON_MASS_RATIO)) continue;
     const d = b.p.distanceTo(pos), pull = b.m / Math.max(d * d, 1e-30);
-    if (d <= MOON_REACH * 1.001 && pull > bestPull) { best = b; bestPull = pull; }      // (1/50 AU itself counts)
+    if (d <= MOON_REACH * 1.001 && pull > bestPull) { best = b; bestPull = pull; }      // (1,000,000 km itself counts)
   }
   return best;
 }
