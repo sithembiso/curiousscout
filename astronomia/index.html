@@ -847,6 +847,22 @@
     .an-top .an-title { font-size: 13px; }
     .an-hud { font-size: 9.5px; gap: 10px; }
   }
+
+/* saved systems */
+.an-saves{display:flex;flex-direction:column;gap:10px}
+.an-save-new{display:flex;gap:8px}
+.an-save-new input{flex:1;min-width:0;font:inherit;font-size:15px;padding:8px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);color:inherit}
+.an-save-count{font-size:12px;opacity:.65}
+.an-save-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:52vh;overflow-y:auto}
+.an-save-list li{display:flex;align-items:center;gap:6px;padding:7px 9px;border-radius:6px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}
+.an-save-list li.empty{opacity:.45}
+.an-save-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.an-save-info b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.an-save-info span{font-size:12px;opacity:.7}
+.an-save-list button{padding:6px 9px;font-size:12px}
+
+.an-pay p{margin:0 0 12px;line-height:1.5}
+.an-pay-link{display:inline-block;padding:10px 16px;border-radius:8px;background:#ffdd00;color:#1a1a1a;font-weight:700;text-decoration:none}
 </style>
   <script defer src="../analytics.js"></script>
 </head>
@@ -21438,7 +21454,7 @@ function openSettings() {
     '<button id="sn-rem-black" style="padding:6px 7px">HOLE</button><button id="sn-rem-none" style="padding:6px 7px">NONE</button></div></div>' +
     '<div class="an-row"><button id="sn-reset">RESET TO REAL VALUES</button></div>' +
 
-    '<div class="an-row" style="margin-top:16px"><button id="st-save">SAVE UNIVERSE</button><button id="st-load">LOAD</button><button id="st-clear" class="an-danger">CLEAR ALL</button></div>';
+    '<div class="an-row" style="margin-top:16px"><button id="st-save">SAVED SYSTEMS</button><button id="st-clear" class="an-danger">CLEAR ALL</button></div>';
 
   const scale = $('st-scale'), grav = $('st-grav');
   const rel = $('st-rel');
@@ -21596,7 +21612,6 @@ function openSettings() {
   });
 
   $('st-save').addEventListener('click', saveUniverse);
-  $('st-load').addEventListener('click', loadUniverse);
   $('st-clear').addEventListener('click', () => { clearAll(); closeModal(); });
 
   openModal();
@@ -23799,9 +23814,8 @@ function loadPreset(p) {
 
 const SAVE_KEY = 'astronomia.save.v1';
 
-function saveUniverse() {
-  try {
-    const data = {
+function universeData() {
+    return {
       t: sim.time, settings: settings, sn: snSet, rateIdx: rateIdx, rate: sim.rate,
       cam: { t: view.target.toArray(), d: view.dist, y: view.yaw, p: view.pitch },
       bodies: sim.bodies.map(b => ({
@@ -23828,20 +23842,122 @@ function saveUniverse() {
           : null
       }))
     };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
-    toast('Universe saved (' + data.bodies.length + ' bodies)');
-  } catch (e) {
-    toast('Could not save — storage unavailable');
-  }
 }
 
-function loadUniverse() {
-  let data;
+/* ------------------------------------------------------------ saved systems */
+/*
+ * Up to SLOT_MAX systems can be saved, each in its own slot, and saving or
+ * loading opens the list of them: save the universe as a new system (named),
+ * or load, overwrite or delete one already there. A universe saved before
+ * there were slots comes back as the first one.
+ */
+const SLOT_MAX = 20, SLOT_KEY = 'astronomia.slot.', SLOT_INDEX = 'astronomia.slots';
+function slotIndex() {
+  let idx = null;
+  try { idx = JSON.parse(localStorage.getItem(SLOT_INDEX) || 'null'); } catch (e) { idx = null; }
+  if (!Array.isArray(idx)) {
+    idx = new Array(SLOT_MAX).fill(null);
+    // the one universe saved before there were slots
+    try {
+      const old = localStorage.getItem(SAVE_KEY);
+      if (old) {
+        const d = JSON.parse(old);
+        localStorage.setItem(SLOT_KEY + 0, old);
+        idx[0] = { name: 'My universe', at: Date.now(), n: (d.bodies || []).length };
+      }
+      localStorage.setItem(SLOT_INDEX, JSON.stringify(idx));
+    } catch (e) {}
+  }
+  while (idx.length < SLOT_MAX) idx.push(null);
+  return idx.slice(0, SLOT_MAX);
+}
+function writeSlot(i, name) {
+  const idx = slotIndex(), data = universeData();
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) { toast('No saved universe yet'); return; }
-    data = JSON.parse(raw);
-  } catch (e) { toast('Saved universe is unreadable'); return; }
+    localStorage.setItem(SLOT_KEY + i, JSON.stringify(data));
+    idx[i] = { name: name, at: Date.now(), n: data.bodies.length };
+    localStorage.setItem(SLOT_INDEX, JSON.stringify(idx));
+    toast('Saved "' + name + '" (' + data.bodies.length + ' bodies)');
+    return true;
+  } catch (e) {
+    toast('Could not save — the browser\'s storage is full or unavailable');
+    return false;
+  }
+}
+function saveUniverse() { openSaves(); }
+function loadUniverse() { openSaves(); }
+
+function openSaves() {
+  const idx = slotIndex(), used = idx.filter(Boolean).length;
+  $('an-modal-title').textContent = 'Saved systems';
+  const fmtAt = (t) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  let html = '<div class="an-saves">' +
+    '<div class="an-save-new"><input id="sv-name" type="text" maxlength="40" placeholder="Name this system" value="System ' + (used + 1) + '">' +
+    '<button id="sv-new">SAVE AS NEW</button></div>' +
+    '<div class="an-save-count">' + used + ' of ' + SLOT_MAX + ' slots used</div><ol class="an-save-list">';
+  idx.forEach((e, i) => {
+    html += e
+      ? '<li><div class="an-save-info"><b>' + escAttr(e.name) + '</b><span>' + e.n + ' bodies · ' + fmtAt(e.at) + '</span></div>' +
+        '<button data-load="' + i + '">LOAD</button><button data-over="' + i + '">OVERWRITE</button><button class="an-danger" data-del="' + i + '">DELETE</button></li>'
+      : '<li class="empty"><div class="an-save-info"><span>Empty slot</span></div></li>';
+  });
+  html += '</ol></div>';
+  $('an-modal-body').innerHTML = html;
+  const body = $('an-modal-body');
+  $('sv-new').addEventListener('click', () => {
+    const name = ($('sv-name').value || '').trim() || 'System ' + (used + 1);
+    const free = slotIndex().findIndex(e => !e);
+    if (free < 0) { slotsFull(); return; }
+    if (writeSlot(free, name)) openSaves();
+  });
+  body.querySelectorAll('[data-load]').forEach(b => b.addEventListener('click', () => {
+    const i = +b.dataset.load;
+    let data;
+    try { data = JSON.parse(localStorage.getItem(SLOT_KEY + i)); } catch (e) { data = null; }
+    if (!data) { toast('That saved system is unreadable'); return; }
+    closeModal();
+    restoreUniverse(data);
+  }));
+  body.querySelectorAll('[data-over]').forEach(b => b.addEventListener('click', () => {
+    const i = +b.dataset.over, e = slotIndex()[i];
+    if (b.dataset.sure) { if (writeSlot(i, e ? e.name : 'System ' + (i + 1))) openSaves(); return; }
+    b.dataset.sure = '1'; b.textContent = 'SURE?';
+  }));
+  body.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
+    const i = +b.dataset.del;
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'SURE?'; return; }
+    const idx2 = slotIndex();
+    try { localStorage.removeItem(SLOT_KEY + i); idx2[i] = null; localStorage.setItem(SLOT_INDEX, JSON.stringify(idx2)); } catch (e) {}
+    openSaves();
+  }));
+  openModal();
+}
+
+/* ------------------------------------------------------------- slots full */
+/*
+ * All the slots are full: trying to save another opens Buy Me a Coffee and
+ * says that saving more needs support. Nothing else happens: no penalties,
+ * and the player can still overwrite or delete a slot to make room.
+ */
+const COFFEE_URL = 'https://buymeacoffee.com/curiousscout';
+function openCoffee() {
+  let w = null;
+  try { w = window.open(COFFEE_URL, '_blank', 'noopener'); } catch (e) { w = null; }
+  return !!w;
+}
+function slotsFull() {
+  openCoffee();
+  $('an-modal-title').textContent = 'You need to pay to save more';
+  $('an-modal-body').innerHTML = '<div class="an-pay"><p>All ' + SLOT_MAX + ' save slots are full. To save more systems, please support CuriousScout on Buy Me a Coffee. ' +
+    'You can still overwrite or delete a saved system to make room.</p>' +
+    '<p><a class="an-pay-link" href="' + COFFEE_URL + '" target="_blank" rel="noopener">Open Buy Me a Coffee ↗</a></p>' +
+    '<p class="an-note">buymeacoffee.com/curiousscout</p>' +
+    '<div class="an-row"><button id="pay-back">BACK TO SAVED SYSTEMS</button></div></div>';
+  $('pay-back').addEventListener('click', openSaves);
+  openModal();
+}
+
+function restoreUniverse(data) {
 
   clearAll();
   for (const k in data.settings) if (k in settings) settings[k] = data.settings[k];
