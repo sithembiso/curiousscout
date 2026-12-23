@@ -1788,7 +1788,7 @@ function earthLandRows() {
   }
   return (EARTH_LAND = { W, H, col, rows, land });
 }
-function earthLandColour(ctx, W, H, hgt, sea, seed) {
+function earthLandColour(ctx, W, H, hgt, seaLevel, seed) {
   const E = earthLandRows(), img = ctx.getImageData(0, 0, W, H), d = img.data;
   /* The world is split into big irregular regions, and each region is a piece
      of the Earth's picture laid down whole: slid round in longitude, never
@@ -1801,7 +1801,18 @@ function earthLandColour(ctx, W, H, hgt, sea, seed) {
   const r = mulberry32(seed + 919), slide = [];
   for (let i = 0; i < 23; i++) slide.push(r());
   const sx = E.W / W;
+  // (a picked spot of the Earth that is really sea at its coast, blue-green, is no use as land)
+  const sea = (j) => E.col[j + 2] > E.col[j] + 8 && E.col[j + 2] >= E.col[j + 1] - 6;
   for (let y = 0; y < H; y++) {
+    /* Towards the poles the Earth's picture is no help: its far south is nearly
+       all sea down to the ice, so a latitude there has only a few spots of land
+       to borrow (repeated, they streak), and on a map every row near a pole is
+       squeezed into a sliver, so patches from far-apart places meet in a fan of
+       blocks round the pole. So past 50 degrees the picture fades out, and by 66
+       the world's own painted ground and ice are all there is. */
+    const latDeg = Math.abs(0.5 - (y + 0.5) / H) * 180;
+    const polar = smoothstep(clamp((latDeg - 50) / 16, 0, 1));
+    if (polar >= 1) continue;
     // the same latitude on the Earth (or the nearest one with land on it)
     const ey0 = Math.min(E.H - 1, Math.floor((y + 0.5) / H * E.H));
     let ey = ey0;
@@ -1811,9 +1822,14 @@ function earthLandColour(ctx, W, H, hgt, sea, seed) {
     if (!row || !row.length) continue;
     for (let x = 0; x < W; x++) {
       const k = y * W + x;
-      if (!(hgt[k] > sea)) continue;
+      if (!(hgt[k] > seaLevel)) continue;
       const i = k * 4;
-      if (d[i] > 225 && d[i + 1] > 225 && d[i + 2] > 225) continue;       // its own ice caps and snow stay
+      /* Its own ice caps and snow stay, and where the ice thins at a cap's edge
+         the Earth's ground comes in gradually, not pixel by pixel (which cut the
+         cap's soft edge into blocks). */
+      const icy = clamp((Math.min(d[i], d[i + 1], d[i + 2]) - 175) / 55, 0, 1);
+      const keep = Math.max(polar, icy);
+      if (keep >= 1) continue;
       const u = x / W, v = y / H;
       const z = Math.floor(clamp((zone(u, v) - 0.25) / 0.5, 0, 0.999) * NZ);
       let j = -1;
@@ -1822,13 +1838,15 @@ function earthLandColour(ctx, W, H, hgt, sea, seed) {
         const yy = clamp(ey + (ey < E.H / 2 ? dy : -dy), 0, E.H - 1);
         for (let n = 0; n < 12; n++) {
           const ex = Math.floor(x * sx + slide[(z * 5 + n * 7) % 23] * E.W) % E.W;
-          if (E.land[yy * E.W + ex]) { j = (yy * E.W + ex) * 4; break; }
+          if (E.land[yy * E.W + ex] && !sea((yy * E.W + ex) * 4)) { j = (yy * E.W + ex) * 4; break; }
         }
       }
       if (j < 0) j = (ey * E.W + row[Math.floor((u + slide[z]) * row.length) % row.length]) * 4;
       // the height still shades it: high ground a little paler and greyer
-      const hi = clamp((hgt[k] - sea) / 0.4, 0, 1) * 0.25;
-      d[i] = lerp(E.col[j], 150, hi); d[i + 1] = lerp(E.col[j + 1], 145, hi); d[i + 2] = lerp(E.col[j + 2], 135, hi);
+      const hi = clamp((hgt[k] - seaLevel) / 0.4, 0, 1) * 0.25;
+      d[i] = lerp(lerp(E.col[j], 150, hi), d[i], keep);
+      d[i + 1] = lerp(lerp(E.col[j + 1], 145, hi), d[i + 1], keep);
+      d[i + 2] = lerp(lerp(E.col[j + 2], 135, hi), d[i + 2], keep);
     }
   }
   ctx.putImageData(img, 0, 0);
