@@ -3497,7 +3497,7 @@ const TYPES = {
   },
   desert_world: {
     label: 'Desert World', group: 'PLANETS', mass: 0.9, rad: 0.98,
-    surf: 'desert', spin: 1.05, atmo: [255, 190, 150], clouds: 0.1,
+    surf: 'desert', spin: 1.05, atmo: [255, 190, 150], clouds: 0.1, relief: 4.6,
     blurb: 'Dry, dusty and swept by planet-wide sandstorms.'
   },
   ice_world: {
@@ -5015,9 +5015,10 @@ function seaRadius(b) {
   /* The photographed Earth: at its own amount of water the sea stands exactly
      on the real coastline; less and it drains towards the deepest floor, more
      and it climbs towards the highest peak. */
-  if (field && field.photo && field.mean != null && field.rlo != null && amount > 1e-6) {
+  // (and a world whose ground knows where its own coast is: see landgenCode)
+  if (field && (field.photo || field.seaLevel != null) && field.mean != null && field.rlo != null && amount > 1e-6) {
     const w0 = TYPES[b.type].water || 0.3;
-    const seaR = 1 + (EARTH_PHOTO_SEA - field.mean) * amount;
+    const seaR = 1 + ((field.photo ? EARTH_PHOTO_SEA : field.seaLevel) - field.mean) * amount;
     return w <= w0 ? lerp(field.rlo, seaR, w / w0) : lerp(seaR, field.rhi + (field.rhi - field.rlo) * 0.03, (w - w0) / (1 - w0));
   }
   if (!field || field.rlo == null || amount <= 1e-6 || Math.abs(field.rAmount - amount) > 1e-9) {
@@ -9735,9 +9736,530 @@ function evenPoles(cv) {
   ctx.putImageData(img, 0, 0);
 }
 
+/* ============================================================ new ground */
+/*
+ * The ground of Earth-like worlds and desert worlds, made entirely by the game:
+ * no photograph is used anywhere in it.
+ *
+ * One height map comes first, and everything follows from it: the oceans fill
+ * it to a level, its mountains are carved by rain (thousands of droplets run
+ * downhill, wearing rock away where they speed up and dropping it where they
+ * slow), and only then is it coloured, from the finished heights: forest up
+ * the lower slopes, then bare rock, then snow, scree under the cliffs and
+ * sediment on the valley floors. The same heights raise the world's mesh and
+ * draw a fine slope map for the light, so what you see on a mountain (each
+ * ridge, peak and gully) is really there.
+ *
+ * Climate sets the lowlands: rainforest in the wet tropics, savanna and desert
+ * in the dry belts, grassland and broadleaf forest in the middle latitudes,
+ * dark conifers, then tundra and ice toward the poles.
+ *
+ * It is slow (a few seconds a world), so it runs on a worker thread while the
+ * game carries on; the world shows a rough version of itself until it is done.
+ * landgenCode is written out whole into the worker, so it uses nothing from
+ * outside itself.
+ */
+const NEWLAND = { terrestrial: 'terran', super_earth: 'terran', desert_world: 'desert' };
+const LAND_W = 1024, LAND_H = 512;
+
+function landgenCode(asLib) {
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const ss = (e0, e1, v) => { const t = clamp((v - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+  const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const shadeC = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const PERM = new Uint8Array(512), VAL = new Float32Array(256);
+  function reseed(seed) {
+    const r = rng(seed), p = [];
+    for (let i = 0; i < 256; i++) p.push(i);
+    for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = p[i]; p[i] = p[j]; p[j] = t; }
+    for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+    for (let i = 0; i < 256; i++) VAL[i] = r();
+  }
+  function vn(x, y, z) {
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    let tx = x - xi, ty = y - yi, tz = z - zi;
+    tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty); tz = tz * tz * (3 - 2 * tz);
+    const X = xi & 255, Y = yi & 255, Z = zi & 255, X1 = (X + 1) & 255, Y1 = (Y + 1) & 255, Z1 = (Z + 1) & 255;
+    const P = PERM, V = VAL, a = P[X], b = P[X1];
+    const aa = P[a + Y], ab = P[a + Y1], ba = P[b + Y], bb = P[b + Y1];
+    const x00 = V[P[aa + Z]] + (V[P[ba + Z]] - V[P[aa + Z]]) * tx, x10 = V[P[ab + Z]] + (V[P[bb + Z]] - V[P[ab + Z]]) * tx;
+    const x01 = V[P[aa + Z1]] + (V[P[ba + Z1]] - V[P[aa + Z1]]) * tx, x11 = V[P[ab + Z1]] + (V[P[bb + Z1]] - V[P[ab + Z1]]) * tx;
+    const y0 = x00 + (x10 - x00) * ty, y1 = x01 + (x11 - x01) * ty;
+    return y0 + (y1 - y0) * tz;
+  }
+  function fbm(x, y, z, oct) {
+    let s = 0, a = 1, n = 0, f = 1;
+    for (let i = 0; i < oct; i++) { s += vn(x * f + i * 17.3, y * f + i * 5.1, z * f + i * 11.7) * a; n += a; a *= 0.5; f *= 2.03; }
+    return s / n;
+  }
+  /* Mountains: a ridged multifractal. Each octave is weighted by the one above,
+     so fine detail gathers on the ridges and peaks and the valleys stay smoother.
+     (6 octaves: the finest is about 2 pixels across; finer only aliases.) */
+  function peaks(x, y, z, oct) {
+    let s = 0, w = 1, f = 1, a = 1, n = 0;
+    for (let i = 0; i < oct; i++) {
+      let v = 1 - Math.abs(vn(x * f + i * 9.7, y * f + i * 3.3, z * f + i * 6.1) * 2 - 1);
+      v *= v; v *= w; w = clamp(v * 2.2, 0, 1);
+      s += v * a; n += a; a *= 0.52; f *= 2.07;
+    }
+    return s / n * 1.6;
+  }
+
+  // colours of real ground seen from orbit
+  const C = {
+    sandPale: [226, 192, 140], sandGold: [216, 160, 98], sandRed: [190, 112, 64],
+    regLight: [182, 152, 116], regDark: [140, 112, 86], hamada: [112, 90, 72],
+    basalt: [72, 60, 52], rockLight: [138, 112, 92], rockDark: [84, 68, 58],
+    salt: [238, 232, 218], saltTan: [206, 192, 166], wadi: [104, 84, 66]
+  };
+  const G = {
+    rain: [26, 58, 24], broad: [50, 78, 34], conifer: [28, 46, 32], woodGrass: [44, 70, 34],
+    meadow: [112, 128, 60], prairie: [118, 134, 66], steppeGold: [174, 158, 102], steppeBrown: [146, 130, 90],
+    savanna: [158, 140, 88], treeDot: [56, 72, 38], burn: [82, 70, 60], flood: [78, 106, 46],
+    tundra: [126, 118, 92], rock: [124, 114, 104], rockDark: [86, 80, 74], snow: [236, 240, 246], ice: [226, 234, 244],
+    water: [30, 52, 66]
+  };
+  const BED = [[0, [138, 130, 104]], [0.12, [96, 92, 78]], [0.35, [46, 50, 52]], [1, [20, 24, 30]]];
+  const ramp = (st, t) => { t = clamp(t, 0, 1); for (let i = 1; i < st.length; i++) if (t <= st[i][0]) return mixc(st[i - 1][1], st[i][1], (t - st[i - 1][0]) / (st[i][0] - st[i - 1][0])); return st[st.length - 1][1]; };
+
+  /* Desert ground: sand seas streaked with dunes, gravel plains and stony
+     hamada, wind-blown sand tails, dark plateaus, dry riverbeds, salt flats. */
+  function desert(q, cont, plateau, massif, tilt, saltOK) {
+    const [qx, qy, qz] = q;
+    let h = 0;
+    const ergN = fbm(qx * 1.25 + 20, qy * 1.25 + 20, qz * 1.25 + 20, 5);
+    const erg = ss(0.47, 0.53, ergN - massif * 0.25 - plateau * 0.06);
+    const ca = Math.cos(tilt), sa = Math.sin(tilt);
+    const dx = qx * ca - qy * sa, dy = qx * sa + qy * ca;
+    const dw = fbm(qx * 4 + 33, qy * 4 + 33, qz * 4 + 33, 3) - 0.5;
+    const dn = vn(dx * 10 + dw * 1.5, dy * 110 + dw * 5, qz * 10) * 0.6 + vn(dx * 24, dy * 260 + dw * 8, qz * 24) * 0.4;
+    const crest = Math.pow(1 - Math.abs(dn * 2 - 1), 2.2);
+    h += erg * crest * 0.004;
+    const tone = fbm(qx * 3 + 30, qy * 3 + 30, qz * 3 + 30, 5);
+    let c = mixc(C.regLight, C.regDark, ss(0.38, 0.62, tone));
+    c = mixc(c, C.hamada, ss(0.6, 0.72, tone) * 0.8);
+    const tone2 = fbm(qx * 0.9 + 80, qy * 0.9 + 80, qz * 0.9 + 80, 4);
+    c = mixc(c, C.regDark, ss(0.45, 0.65, tone2) * 0.55);
+    c = mixc(c, C.sandPale, ss(0.45, 0.3, tone2) * 0.35);
+    const streak = vn(dx * 3 + dw, dy * 28 + dw * 3, qz * 3);
+    c = mixc(c, C.sandPale, ss(0.55, 0.85, streak) * 0.3);
+    if (plateau > 0) {
+      const bas = ss(0.58, 0.68, fbm(qx * 2.2 + 40, qy * 2.2 + 40, qz * 2.2 + 40, 4));
+      c = mixc(c, mixc(C.hamada, C.basalt, bas), plateau * 0.85);
+    }
+    const sandT = fbm(qx * 1.8 + 50, qy * 1.8 + 50, qz * 1.8 + 50, 4);
+    let sand = mixc(C.sandPale, C.sandGold, ss(0.4, 0.6, sandT));
+    sand = mixc(sand, C.sandRed, ss(0.58, 0.72, sandT));
+    sand = shadeC(sand, 0.93 + 0.12 * crest);
+    c = mixc(c, sand, erg + (1 - erg) * ss(0.42, 0.52, ergN) * 0.35);
+    if (plateau > 0) {
+      const wv = Math.abs(fbm(qx * 4 + 70, qy * 4 + 70, qz * 4 + 70, 5) - 0.5);
+      // (faded out along stretches, so they branch and end instead of closing into loops)
+      const wrun = ss(0.45, 0.58, fbm(qx * 2.6 + 170, qy * 2.6 + 170, qz * 2.6 + 170, 3));
+      const wadi = (1 - ss(0.002, 0.009, wv)) * (1 - erg) * plateau * wrun;
+      c = mixc(c, C.wadi, wadi * 0.4);
+      h -= wadi * 0.003;
+    }
+    let salt = 0;
+    if (saltOK) {
+      salt = ss(0.4, 0.34, cont) * ss(0.45, 0.6, fbm(qx * 5 + 60, qy * 5 + 60, qz * 5 + 60, 4)) * (1 - erg * 0.7) * (1 - massif);
+      c = mixc(c, mixc(C.saltTan, C.salt, ss(0.5, 0.7, fbm(qx * 14, qy * 14, qz * 14, 2))), salt);
+    }
+    return { c, h, salt };
+  }
+
+  /* Living lowlands: forest (rainforest, broadleaf, conifer, with clearings) or
+     open grass (prairie, steppe, savanna flecked with trees, woods, burn scars). */
+  function lush(forest, q, temp, moist) {
+    const [qx, qy, qz] = q;
+    let c;
+    if (forest) {
+      c = mixc(G.conifer, G.broad, ss(0.3, 0.5, temp));
+      c = mixc(c, G.rain, ss(0.62, 0.8, temp) * ss(0.45, 0.6, moist));
+      const stand = fbm(qx * 18 + 200, qy * 18 + 200, qz * 18 + 200, 4);
+      const crown = vn(qx * 380, qy * 380, qz * 380);
+      const tract = fbm(qx * 4 + 210, qy * 4 + 210, qz * 4 + 210, 4);
+      c = shadeC(c, 0.8 + stand * 0.4 + (crown - 0.5) * 0.12);
+      c = mixc(c, shadeC(G.flood, 0.9 + stand * 0.2), ss(0.6, 0.72, tract) * 0.45);
+      c = shadeC(c, 1 - ss(0.4, 0.25, tract) * 0.18);
+    } else {
+      const dryN = moist + (fbm(qx * 5 + 220, qy * 5 + 220, qz * 5 + 220, 4) - 0.5) * 0.25;
+      c = mixc(G.steppeGold, G.prairie, ss(0.36, 0.56, dryN));
+      c = mixc(c, G.steppeBrown, ss(0.45, 0.6, fbm(qx * 2.5 + 240, qy * 2.5 + 240, qz * 2.5 + 240, 4)) * 0.45);
+      const patch = fbm(qx * 14 + 260, qy * 14 + 260, qz * 14 + 260, 4);
+      c = shadeC(c, 0.9 + patch * 0.2 + (vn(qx * 380, qy * 380, qz * 380) - 0.5) * 0.08);
+      const warm = ss(0.55, 0.75, temp);
+      c = mixc(c, G.savanna, warm * ss(0.55, 0.38, dryN) * 0.6);
+      const clump = ss(0.4, 0.65, fbm(qx * 12 + 290, qy * 12 + 290, qz * 12 + 290, 3));
+      const dots = ss(0.66, 0.8, vn(qx * 420, qy * 420, qz * 420) * 0.7 + vn(qx * 150, qy * 150, qz * 150) * 0.3) * warm * clump;
+      c = mixc(c, G.treeDot, dots * 0.7);
+      const wood = ss(0.56, 0.64, dryN + (fbm(qx * 10 + 280, qy * 10 + 280, qz * 10 + 280, 3) - 0.5) * 0.18);
+      c = mixc(c, shadeC(G.woodGrass, 0.85 + patch * 0.3), wood * 0.9);
+      const burn = ss(0.745, 0.765, fbm(qx * 5 + 300, qy * 5 + 300, qz * 5 + 300, 4)) * ss(0.45, 0.65, temp) * (1 - wood);
+      c = mixc(c, G.burn, burn * 0.55);
+    }
+    return c;
+  }
+
+  /* Rain erosion over a height map scaled so a mountainside's slope is about 1 a pixel. */
+  function erode(h, W, H, spawn, count, rnd) {
+    const inertia = 0.06, capF = 5, minSlope = 0.01, depR = 0.3, eroR = 0.35, evap = 0.025, grav = 4, steps = 50;
+    const bx = [], by = [], bw = [];
+    let tot = 0;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const d = Math.hypot(i, j); if (d <= 2) { bx.push(i); by.push(j); bw.push(2 - d); tot += 2 - d; } }
+    const at = (x, y) => h[clamp(y, 0, H - 1) * W + ((x % W) + W) % W];
+    for (let n = 0; n < count; n++) {
+      const s = spawn[Math.floor(rnd() * spawn.length)];
+      let px = (s % W) + rnd(), py = Math.floor(s / W) + rnd(), dx = 0, dy = 0, speed = 1, water = 1, sed = 0;
+      for (let k = 0; k < steps; k++) {
+        const ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
+        const h00 = at(ix, iy), h10 = at(ix + 1, iy), h01 = at(ix, iy + 1), h11 = at(ix + 1, iy + 1);
+        const gx = (h10 - h00) * (1 - fy) + (h11 - h01) * fy, gy = (h01 - h00) * (1 - fx) + (h11 - h10) * fx;
+        const here = h00 * (1 - fx) * (1 - fy) + h10 * fx * (1 - fy) + h01 * (1 - fx) * fy + h11 * fx * fy;
+        dx = dx * inertia - gx * (1 - inertia); dy = dy * inertia - gy * (1 - inertia);
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-9) break;
+        dx /= len; dy /= len;
+        const nx = px + dx, ny = py + dy;
+        if (ny < 2 || ny > H - 3) break;
+        const jx = Math.floor(nx), jy = Math.floor(ny), ex = nx - jx, ey = ny - jy;
+        const there = at(jx, jy) * (1 - ex) * (1 - ey) + at(jx + 1, jy) * ex * (1 - ey) + at(jx, jy + 1) * (1 - ex) * ey + at(jx + 1, jy + 1) * ex * ey;
+        const dh = there - here;
+        const cap = Math.max(-dh, minSlope) * speed * water * capF;
+        if (sed > cap || dh > 0) {
+          const amt = dh > 0 ? Math.min(dh, sed) : (sed - cap) * depR;
+          sed -= amt;
+          const i0 = iy * W, xa = ((ix % W) + W) % W, xb = (((ix + 1) % W) + W) % W;
+          h[i0 + xa] += amt * (1 - fx) * (1 - fy); h[i0 + xb] += amt * fx * (1 - fy);
+          h[i0 + W + xa] += amt * (1 - fx) * fy; h[i0 + W + xb] += amt * fx * fy;
+        } else {
+          const amt = Math.min((cap - sed) * eroR, -dh);
+          for (let b = 0; b < bw.length; b++) {
+            const yy = clamp(iy + by[b], 0, H - 1), xx = (((ix + bx[b]) % W) + W) % W;
+            h[yy * W + xx] -= amt * bw[b] / tot;
+          }
+          sed += amt;
+        }
+        speed = Math.sqrt(Math.max(0.01, speed * speed - dh * grav));
+        water *= 1 - evap;
+        px = nx; py = ny;
+      }
+    }
+  }
+
+  /** Make one world's ground: { col (RGBA), hgt (field), seaLevel (field units, or null) }. */
+  function generate(o) {
+    const W = o.W, H = o.H, terran = o.kind === 'terran', seed = o.seed;
+    reseed(seed);
+    const r0 = rng(seed * 7 + 3), tilt = r0() * 0.8 - 0.4;
+    const SEA = 0.5, SCALE = 300 * W / 1024;
+    const pos = (x, y) => {
+      const th = (y + 0.5) / H * Math.PI, st = Math.sin(th), ph = (x + 0.5) / W * TAU;
+      return [-Math.cos(ph) * st, Math.cos(th), Math.sin(ph) * st];
+    };
+    const warp = (p) => {
+      const wx = fbm(p[0] * 1.6 + 5.2, p[1] * 1.6 + 1.3, p[2] * 1.6 + 7.7, 3) - 0.5;
+      const wy = fbm(p[0] * 1.6 + 2.8, p[1] * 1.6 + 9.1, p[2] * 1.6 + 3.4, 3) - 0.5;
+      const wz = fbm(p[0] * 1.6 + 8.4, p[1] * 1.6 + 4.6, p[2] * 1.6 + 0.9, 3) - 0.5;
+      return [p[0] + wx * 0.5, p[1] + wy * 0.5, p[2] + wz * 0.5];
+    };
+    const contAt = (q) => fbm(q[0] * 1.5, q[1] * 1.5, q[2] * 1.5, 6) + (terran ? (fbm(q[0] * 7 + 400, q[1] * 7 + 400, q[2] * 7 + 400, 4) - 0.5) * 0.06 : 0);
+
+    // where the coast falls: the level that leaves the asked-for share of the surface under water
+    let thr = -1;
+    if (terran) {
+      const s = [];
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) {
+        const th = (y + 0.5) / 64 * Math.PI, w = Math.sin(th);
+        const ph = (x + 0.5) / 128 * TAU, p = [-Math.cos(ph) * w, Math.cos(th), Math.sin(ph) * w];
+        s.push([contAt(warp(p)), w]);
+      }
+      s.sort((a, b) => a[0] - b[0]);
+      let tw = 0; for (const e of s) tw += e[1];
+      let acc = 0; thr = s[s.length - 1][0];
+      for (const e of s) { acc += e[1]; if (acc >= tw * o.ocean) { thr = e[0]; break; } }
+    }
+
+    const N = W * H;
+    const col = new Float32Array(N * 3), hgt = new Float32Array(N), base = new Float32Array(N), mass = new Float32Array(N);
+    const dry = new Float32Array(N), forestW = new Float32Array(N), sea = new Uint8Array(N);
+    for (let y = 0; y < H; y++) {
+      const lat = Math.PI / 2 - (y + 0.5) / H * Math.PI, al = Math.abs(lat) / (Math.PI / 2), alDeg = al * 90;
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x, q = warp(pos(x, y)), [qx, qy, qz] = q;
+        const cont = contAt(q);
+        let h, c, wet = 0, massif;
+        if (terran) {
+          const d = thr - cont;
+          if (d > 0.004) {
+            // the sea floor, seen through the water: pale shelf, then rock, then the dark abyss
+            sea[i] = 1;
+            c = ramp(BED, d / 0.22);
+            h = SEA - 0.004 - d * 0.9;
+            col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+            hgt[i] = base[i] = h;
+            continue;
+          }
+          const up = Math.max(0, -d);
+          const hills = fbm(qx * 7 + 120, qy * 7 + 120, qz * 7 + 120, 5);
+          h = SEA + 0.002 + up * 0.5 + (hills - 0.3) * 0.016 * ss(0, 0.02, up);
+          massif = ss(0.58, 0.72, fbm(qx * 1.1 + 9, qy * 1.1 + 9, qz * 1.1 + 9, 3)) * ss(0.01, 0.05, up);
+          // climate: warm to cold with latitude; wet tropics, dry subtropics, wet storm belts, wetter by the coast
+          const temp = 1 - al * 1.05;
+          const moist = fbm(qx * 1.3 + 100, qy * 1.3 + 100, qz * 1.3 + 100, 5)
+            + 0.14 * Math.exp(-Math.pow(alDeg / 12, 2)) - 0.2 * Math.exp(-Math.pow((alDeg - 26) / 10, 2))
+            + 0.06 * Math.exp(-Math.pow((alDeg - 55) / 14, 2)) + 0.08 * ss(0.08, 0, up);
+          const dW = ss(0.4, 0.3, moist) * ss(0.3, 0.55, temp);
+          const fW = ss(0.47, 0.57, moist);
+          let lc = null, dc = null;
+          if (dW < 0.999) {
+            const fc = fW > 0.001 ? lush(true, q, temp, moist) : null, gc = fW < 0.999 ? lush(false, q, temp, moist) : null;
+            lc = fc && gc ? mixc(gc, fc, fW) : (fc || gc);
+          }
+          if (dW > 0.001) { const D = desert(q, cont, 0, massif, tilt, false); dc = D.c; h += D.h * dW; }
+          c = lc && dc ? mixc(lc, dc, dW) : (lc || dc);
+          c = mixc(c, G.tundra, ss(0.22, 0.08, temp));
+          // rivers wind down the lowlands to the sea, with lusher ground along them
+          const rwx = fbm(qx * 2 + 150, qy * 2 + 150, qz * 2 + 150, 3) - 0.5, rwy = fbm(qx * 2 + 160, qy * 2 + 160, qz * 2 + 160, 3) - 0.5;
+          const rx = qx + rwx * 0.35, ry = qy + rwy * 0.35;
+          const wv = Math.abs(fbm(rx * 3.2 + 70, ry * 3.2 + 70, qz * 3.2 + 70, 6) - 0.5);
+          const wv2 = Math.abs(fbm(rx * 8 + 90, ry * 8 + 90, qz * 8 + 90, 5) - 0.5);
+          const run = ss(0.42, 0.56, fbm(qx * 2.6 + 170, qy * 2.6 + 170, qz * 2.6 + 170, 3)) * (1 - dW * 0.85);
+          const run2 = ss(0.5, 0.62, fbm(qx * 6 + 180, qy * 6 + 180, qz * 6 + 180, 3)) * run;
+          const low = ss(0.9, 0.8, al);
+          const bank = Math.max((1 - ss(0.003, 0.016, wv)) * run, (1 - ss(0.002, 0.008, wv2)) * run2 * 0.6) * low;
+          const river = Math.max((1 - ss(0.001, 0.003, wv)) * run, (1 - ss(0.0008, 0.0018, wv2)) * run2 * 0.7) * low;
+          c = mixc(c, fW > 0.5 ? G.flood : G.woodGrass, bank * 0.45);
+          c = mixc(c, G.water, river * 0.85);
+          h -= river * 0.003;
+          wet = river;
+          dry[i] = dW; forestW[i] = fW;
+        } else {
+          const plateau = ss(0.52, 0.575, cont + (fbm(qx * 9, qy * 9, qz * 9, 2) - 0.5) * 0.03);
+          massif = ss(0.58, 0.72, fbm(qx * 1.1 + 9, qy * 1.1 + 9, qz * 1.1 + 9, 3));
+          const D = desert(q, cont, plateau, massif, tilt, true);
+          c = D.c; h = cont * 0.04 + plateau * 0.028 + D.h; wet = D.salt;
+          dry[i] = 1;
+        }
+        const m = massif * (1 - wet);
+        const mh = m > 0.001 ? m * peaks(qx * 3.6, qy * 3.6, qz * 3.6, 6) * 0.2 : 0;
+        const g = (vn(qx * 400, qy * 400, qz * 400) - 0.5) * 10;
+        col[i * 3] = c[0] + g; col[i * 3 + 1] = c[1] + g; col[i * 3 + 2] = c[2] + g;
+        base[i] = h; hgt[i] = h + mh; mass[i] = m;
+      }
+    }
+
+    // rain erosion in the mountains (not near the poles, where the map's pixels are squeezed)
+    const pre = hgt.slice();
+    if (o.erode) {
+      const spawn = [];
+      for (let y = 0; y < H; y++) {
+        if (Math.abs(0.5 - (y + 0.5) / H) * 2 > 0.75) continue;
+        for (let x = 0; x < W; x++) if (mass[y * W + x] > 0.05) spawn.push(y * W + x);
+      }
+      if (spawn.length) {
+        for (let i = 0; i < N; i++) hgt[i] *= SCALE;
+        erode(hgt, W, H, spawn, Math.min(220000, spawn.length * 2), rng(seed + 11));
+        for (let i = 0; i < N; i++) hgt[i] /= SCALE;
+        const tmp = hgt.slice();
+        for (let y = 1; y < H - 1; y++) for (let x = 0; x < W; x++) {
+          const i = y * W + x; if (mass[i] <= 0.01) continue;
+          const avg = (tmp[y * W + (x + W - 1) % W] + tmp[y * W + (x + 1) % W] + tmp[i - W] + tmp[i + W]) * 0.25;
+          hgt[i] = tmp[i] * 0.6 + avg * 0.4;
+        }
+        // nothing the rain did may push ground under the sea
+        if (terran) for (let i = 0; i < N; i++) if (!sea[i] && hgt[i] < SEA + 0.001) hgt[i] = SEA + 0.001;
+      }
+    }
+    for (const y of [0, H - 1]) { let s = 0; for (let x = 0; x < W; x++) s += hgt[y * W + x]; for (let x = 0; x < W; x++) hgt[y * W + x] = s / W; }
+
+    // this world's mountain heights, so the forest, rock and snow lines sit at shares of them
+    const hms = [];
+    for (let i = 0; i < N; i += 7) if (mass[i] > 0.05) hms.push(hgt[i] - base[i]);
+    hms.sort((a, b) => a - b);
+    const top = hms.length ? Math.max(hms[Math.floor(hms.length * 0.97)], 0.02) : 0.1;
+
+    // colour from the finished heights
+    const out = new Uint8ClampedArray(N * 4);
+    const dyw = Math.PI / H;
+    for (let y = 0; y < H; y++) {
+      const lat = Math.PI / 2 - (y + 0.5) / H * Math.PI, al = Math.abs(lat) / (Math.PI / 2);
+      const cl = Math.max(Math.cos(lat), 0.04), dxw = TAU * cl / W;
+      const ym = Math.max(y - 1, 0), yp = Math.min(y + 1, H - 1);
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x, xm = (x + W - 1) % W, xp = (x + 1) % W;
+        let c = [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]];
+        const hc = hgt[i];
+        if (!sea[i]) {
+          const hl = hgt[y * W + xm], hr = hgt[y * W + xp], hu = hgt[ym * W + x], hd = hgt[yp * W + x];
+          const hul = hgt[ym * W + xm], hur = hgt[ym * W + xp], hdl = hgt[yp * W + xm], hdr = hgt[yp * W + xp];
+          const su = ((hur + 2 * hr + hdr) - (hul + 2 * hl + hdl)) / (8 * dxw), sv = ((hul + 2 * hu + hur) - (hdl + 2 * hd + hdr)) / (8 * dyw);
+          const slope = Math.hypot(su, sv);
+          const hm = hc - base[i], dep = Math.max(0, hc - pre[i]);
+          const p = pos(x, y);
+          const wob = vn(p[0] * 60, p[1] * 60, p[2] * 60) - 0.5, wob2 = vn(p[0] * 180, p[1] * 180, p[2] * 180) - 0.5;
+          if (hm > 0.001) {
+            const steep = ss(3, 7, slope), dW = dry[i];
+            let lc = null, dc = null;
+            if (dW < 0.999) {
+              // forest climbs the lower slopes (darker conifers higher up), then rock, then snow
+              lc = c.slice();
+              const belt = ss(0.08, 0.25, hm / top + wob * 0.08);
+              lc = mixc(lc, mixc(mixc(G.meadow, G.woodGrass, 0.5), shadeC(G.conifer, 0.85 + wob2 * 0.4), forestW[i]), belt * 0.7);
+              const treeline = 0.5 - al * 0.35;
+              const rockAmt = Math.max(ss(treeline, treeline + 0.12, hm / top + wob * 0.1), steep * ss(0.1, 0.25, hm / top));
+              lc = mixc(lc, mixc(G.rock, G.rockDark, clamp(steep * 0.7 + wob2 + 0.3, 0, 1)), rockAmt);
+              lc = mixc(lc, forestW[i] > 0.5 ? G.flood : G.prairie, ss(0, 0.005, dep) * (1 - rockAmt) * 0.5);
+              lc = mixc(lc, G.rock, ss(0, 0.004, dep) * rockAmt * 0.4);
+            }
+            if (dW > 0.001) {
+              // bare rock in layered bands that follow the height, as strata do; gravel fans below
+              dc = c.slice();
+              const band = 0.5 + 0.5 * Math.sin(hc / top * 40 + wob * 5);
+              let rock = mixc(C.rockLight, C.rockDark, band * 0.55 + steep * 0.35);
+              rock = mixc(rock, C.sandRed, ss(0.5, 0.8, vn(p[0] * 8, p[1] * 8, p[2] * 8)) * 0.3);
+              dc = mixc(dc, rock, ss(0.04, 0.16, hm / top));
+              dc = mixc(dc, mixc(C.regLight, C.sandPale, 0.4), ss(0, 0.006, dep) * 0.7);
+            }
+            c = lc && dc ? mixc(lc, dc, dW) : (lc || dc);
+            // snow on the heights (lower toward the poles), sliding off the steepest faces
+            const snowline = (dW > 0.5 ? 0.92 : 0.8) - al * 0.5;
+            c = mixc(c, G.snow, ss(snowline, snowline + 0.08, hm / top + wob * 0.12) * (1 - ss(6, 10, slope) * 0.7));
+          }
+          if (terran) c = mixc(c, G.ice, ss(0.86, 0.9, al + wob * 0.06));
+          // a little darkening in hollows and lightening on crests
+          const lap = ((hl + hr + hu + hd) * 2 + hul + hur + hdl + hdr - 12 * hc) / 3 * SCALE;
+          const ao = clamp(1 - lap * 0.12, 0.78, 1.12);
+          c = shadeC(c, ao);
+        }
+        out[i * 4] = c[0]; out[i * 4 + 1] = c[1]; out[i * 4 + 2] = c[2]; out[i * 4 + 3] = 255;
+      }
+    }
+    return { col: out, hgt, seaLevel: terran ? SEA : null, W, H };
+  }
+
+  if (asLib) return generate;
+  self.onmessage = (e) => {
+    const r = generate(e.data);
+    r.key = e.data.key;
+    self.postMessage(r, [r.col.buffer, r.hgt.buffer]);
+  };
+}
+
+/* ---- running it */
+let landWorkerURL = null, landWorkers = 0;
+const landQueue = [], landPending = new Set();
+const LAND_MAX_WORKERS = 2;
+let landLib = null;
+const landGen = (o) => (landLib || (landLib = landgenCode(true)))(o);
+
+/** Start making a world's ground, unless it is made or being made. */
+function requestLand(type, key) {
+  if (landPending.has(key)) return;
+  landPending.add(key);
+  landQueue.push({ key, kind: NEWLAND[type], seed: hashStr('land:' + key), W: LAND_W, H: LAND_H, ocean: clamp(TYPES[type].water || 0.6, 0.05, 0.95), erode: true });
+  pumpLand();
+}
+function pumpLand() {
+  while (landQueue.length && landWorkers < LAND_MAX_WORKERS) {
+    const job = landQueue.shift();
+    let w = null;
+    try {
+      if (!landWorkerURL) landWorkerURL = URL.createObjectURL(new Blob(['(' + landgenCode.toString() + ')(false)'], { type: 'text/javascript' }));
+      w = new Worker(landWorkerURL);
+    } catch (e) { w = null; }
+    if (!w) {
+      // no worker threads here: make it on this thread instead, a moment later
+      landWorkers++;
+      setTimeout(() => { landWorkers--; landReady(job.key, landGen(job)); pumpLand(); }, 30);
+      continue;
+    }
+    landWorkers++;
+    w.onmessage = (e) => { w.terminate(); landWorkers--; landReady(job.key, e.data); pumpLand(); };
+    w.onerror = () => { w.terminate(); landWorkers--; setTimeout(() => { landReady(job.key, landGen(job)); pumpLand(); }, 30); };
+    w.postMessage(job);
+  }
+}
+
+/** The fine slope map for a world's ground: only the detail finer than its mesh can carry. */
+const landNormals = new Map();
+function landNormalTexture(key) {
+  if (landNormals.has(key)) return landNormals.get(key);
+  const cv = newCanvas(2, 2), c = cv.getContext('2d');
+  c.fillStyle = 'rgb(128,128,255)'; c.fillRect(0, 0, 2, 2);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = THREE.RepeatWrapping;
+  landNormals.set(key, t);
+  return t;
+}
+function paintLandNormals(key, field, amount) {
+  const W = field.W, H = field.H, d = field.d;
+  // the mesh already carries the ground at its own spacing (see displaceSphere): only what is left
+  const sm = smoothField(field, Math.max(1, Math.round(W / 512 * 0.75)));
+  const cv = newCanvas(W, H), ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), o = img.data;
+  const dyw = Math.PI / H;
+  const r = (x, y) => { const i = clamp(y, 0, H - 1) * W + ((x % W) + W) % W; return d[i] - sm[i]; };
+  for (let y = 0; y < H; y++) {
+    const cl = Math.max(Math.sin((y + 0.5) / H * Math.PI), 0.05), dxw = TAU * cl / W;
+    for (let x = 0; x < W; x++) {
+      const su = ((r(x + 1, y - 1) + 2 * r(x + 1, y) + r(x + 1, y + 1)) - (r(x - 1, y - 1) + 2 * r(x - 1, y) + r(x - 1, y + 1))) / (8 * dxw) * amount;
+      const sv = ((r(x - 1, y - 1) + 2 * r(x, y - 1) + r(x + 1, y - 1)) - (r(x - 1, y + 1) + 2 * r(x, y + 1) + r(x + 1, y + 1))) / (8 * dyw) * amount;
+      const n = Math.hypot(su, sv, 1), i = (y * W + x) * 4;
+      o[i] = (-su / n * 0.5 + 0.5) * 255; o[i + 1] = (-sv / n * 0.5 + 0.5) * 255; o[i + 2] = (1 / n * 0.5 + 0.5) * 255; o[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = landNormalTexture(key);
+  t.image = cv; t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4; t.needsUpdate = true;
+}
+
+/** A world's ground has been made: paint it on, raise its mesh, and fit its sea. */
+function landReady(key, r) {
+  landPending.delete(key);
+  const t = texCache.get(key);
+  if (!t) return;
+  const cv = newCanvas(r.W, r.H);
+  cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(r.col.buffer || r.col), r.W, r.H), 0, 0);
+  t.image = cv;
+  t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
+  t.needsUpdate = true;
+  const field = { W: r.W, H: r.H, d: r.hgt, seaLevel: r.seaLevel };
+  heightCache.set(key, field);
+  const type = key.split(':')[0];
+  paintLandNormals(key, field, reliefOf(type));
+  for (const b of sim.bodies) {
+    if (b.type + ':' + (b.seed % 3) !== key) continue;
+    const p = b.parts;
+    if (!p || !p.surf || b.ownGeo) continue;
+    const g = baseGeometryFor(b);
+    if (g !== p.surf.geometry) p.surf.geometry = g;
+    b.groundCol = null;
+    scaleVisual(b);
+    if (b.scars && b.scars.length) buildScars(b);
+  }
+}
+
+/** The surface of a world made by landgenCode: a rough version now, the real one when it is made. */
+function newLandTexture(type, seed) {
+  const key = type + ':' + (seed % 3);
+  if (texCache.has(key)) return texCache.get(key);
+  const pv = landGen({ kind: NEWLAND[type], seed: hashStr('land:' + key), W: 128, H: 64, ocean: clamp(TYPES[type].water || 0.6, 0.05, 0.95), erode: false });
+  const cv = newCanvas(pv.W, pv.H);
+  cv.getContext('2d').putImageData(new ImageData(pv.col, pv.W, pv.H), 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.encoding = THREE.sRGBEncoding;
+  t.wrapS = THREE.RepeatWrapping;
+  texCache.set(key, t);
+  requestLand(type, key);
+  return t;
+}
+
 function surfaceTexture(type, seed, later) {
   const def = TYPES[type];
   if (!def.surf) return null;
+  if (NEWLAND[type]) return newLandTexture(type, seed);
   const variant = seed % 3;
   const key = type + ':' + variant;
   if (texCache.has(key)) {
@@ -10335,7 +10857,7 @@ function reliefGeometry(type, seed) {
   if (!field) return SPHERE;                        // this surface has no ground
   // a finely mapped world (Earth) gets a mesh dense enough to carry its coasts
   // and a world with seas one fine enough that its coasts are not cut in long straight lines
-  const base = TYPES[type].texW >= 2048 ? (SPHERE_FINE || (SPHERE_FINE = new THREE.SphereGeometry(1, 512, 256)))
+  const base = TYPES[type].texW >= 2048 || NEWLAND[type] ? (SPHERE_FINE || (SPHERE_FINE = new THREE.SphereGeometry(1, 512, 256)))
     : TYPES[type].surf === 'terran' ? (SPHERE_COAST || (SPHERE_COAST = new THREE.SphereGeometry(1, 384, 192))) : SPHERE_MID;
   const g = displaceSphere(field, amount, base);
   geoCache.set(key, g);
@@ -10941,6 +11463,8 @@ function buildWorld(b, def, grp) {
     // The emissive map is always attached so a world can start glowing when it
     // heats up without forcing a shader recompile mid-flight.
     mat.emissiveMap = tex;
+    // the fine slope map of a made world's ground (flat until the ground is made)
+    if (NEWLAND[b.type]) mat.normalMap = landNormalTexture(b.type + ':' + (b.seed % 3));
     mat.emissive = new THREE.Color(0x000000);
     mat.emissiveIntensity = 1;
     if (def.glowHot) {
