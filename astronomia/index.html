@@ -4480,6 +4480,28 @@ function computeAccel() {
     }
     AX[i] = axi; AY[i] = ayi; AZ[i] = azi;
   }
+  // held moons (see MOON_REACH): their planet's pull, and otherwise just what the planet feels
+  // (planets that are themselves held first, so a moon of a moon gets its planet's final share)
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) {
+    const b = bs[i], H = b.moonOf;
+    if (!H || !H.alive || bs[H._ai] !== H || (pass === 0) === !!H.moonOf) continue;
+    const h = H._ai;
+    const dx = X[h] - X[i], dy = Y[h] - Y[i], dz = Z[h] - Z[i];
+    const soft = SOFT[i] + SOFT[h], dd = dx * dx + dy * dy + dz * dz + soft * soft;
+    const inv3 = 1 / (dd * Math.sqrt(dd));
+    if (HOST[i] === h) { AX[i] = AX[h]; AY[i] = AY[h]; AZ[i] = AZ[h]; continue; }   // carried round it already
+    const fi = gm * M[h] * inv3, fh = gm * M[i] * inv3;       // planet on moon, moon on planet
+    AX[i] = dx * fi + AX[h] + dx * fh; AY[i] = dy * fi + AY[h] + dy * fh; AZ[i] = dz * fi + AZ[h] + dz * fh;
+    // a planet being carried round its own star (see carryOrbits) has that star's pull left out
+    // of its acceleration, but its moon is stepped, so it must be given it to keep up
+    const k = HOST[h];
+    if (k >= 0) {
+      const ex = X[k] - X[h], ey = Y[k] - Y[h], ez = Z[k] - Z[h];
+      const s2 = SOFT[h] + SOFT[k], e2 = ex * ex + ey * ey + ez * ez + s2 * s2;
+      const fk = gm * M[k] * SGN[k] / (e2 * Math.sqrt(e2));
+      AX[i] += ex * fk; AY[i] += ey * fk; AZ[i] += ez * fk;
+    }
+  }
   for (let i = 0; i < n; i++) bs[i].a.set(AX[i], AY[i], AZ[i]);
   lastMinTdyn = Math.sqrt(minT2);
 }
@@ -4554,6 +4576,7 @@ function assignOrbitHosts(dt) {
     order[i] = i;
   }
   const ord = Array.prototype.slice.call(order, 0, n).sort((a, b) => M[b] - M[a]);
+  const heldLater = [];
   /* Each orbiter's Hill radius round a given host depends only on the two of
      them, but every body asks for it: worked out once per host, not once per
      body asking (NaN where the orbiter cannot hold satellites against it). */
@@ -4609,6 +4632,9 @@ function assignOrbitHosts(dt) {
       if (d2 < hk * hk * 0.25 && d2 < innerD2) { inner = k; innerD2 = d2; }
     }
     if (inner >= 0) best = inner;
+    // a held moon goes round its planet, however far out (see MOON_REACH)
+    const held = moonHeld(b);
+    if (held && bs[held._oi] === held) best = held._oi;
     const host = bs[best];
     b.domHost = host;
     const r = b.p.distanceTo(host.p);
@@ -4635,7 +4661,12 @@ function assignOrbitHosts(dt) {
     }
     const swing = TAU * Math.sqrt(sma * sma * sma / mu) * Math.pow(1 - Math.min(ecc, 0.95), 1.5);
     if (dt * ORBIT_STEPS > swing) b.rotHost = host;
+    else if (held && host === held) heldLater.push(b);
   }
+  /* A held moon whose planet is being carried round its star must be carried
+     round its planet too: stepped while its planet moves along an exact orbit,
+     the two drift apart a little every step until the moon is lost. */
+  for (const b of heldLater) if (b.moonOf && b.moonOf.rotHost) b.rotHost = b.moonOf;
   const depth = (b) => b._depth >= 0 ? b._depth : (b._depth = b.rotHost ? depth(b.rotHost) + 1 : 0);
   for (const b of bs) if (b.rotHost) {
     if (!b._rr) { b._rr = new THREE.Vector3(); b._rv = new THREE.Vector3(); }
@@ -18908,6 +18939,47 @@ function pickBody(sx, sy) {
   return best;
 }
 
+/* ---- far moons
+ * A moon can be placed as far as 1/50 AU from its planet and still go round it.
+ * That is further than a planet's own pull holds anything in real life (Earth's
+ * Hill sphere, where its pull beats the Sun's tide, ends at about 1/100 AU), so
+ * a moon placed out there is held: it feels the same pull from the Sun and
+ * everything else that its planet does, so nothing tears it away, and it goes
+ * round its planet on its planet's gravity alone. It lets go if it is flung
+ * free of its planet, wanders past the reach, or its planet is gone.
+ */
+const MOON_REACH = AU / 50;
+const MOON_MASS_RATIO = 10;          // a planet must be this many times heavier than its moon
+
+/** The planet a body of this mass placed here would be a moon of, or null. */
+function moonHostAt(pos, mass, exclude) {
+  // (of those within reach, the one pulling hardest: a pebble dropped near Earth goes round Earth, not its moon)
+  let best = null, bestPull = 0;
+  for (const b of sim.bodies) {
+    if (b === exclude || !b.alive || b.kind !== 'body') continue;
+    const def = TYPES[b.type];
+    if (!def || def.star) continue;
+    if (!(b.m >= mass * MOON_MASS_RATIO)) continue;
+    const d = b.p.distanceTo(pos), pull = b.m / Math.max(d * d, 1e-30);
+    if (d <= MOON_REACH * 1.001 && pull > bestPull) { best = b; bestPull = pull; }      // (1/50 AU itself counts)
+  }
+  return best;
+}
+/** What something placed here goes round: its planet if it would be a moon, else the strongest pull. */
+function placePrimary(pos, mass) {
+  return (mass > 0 && moonHostAt(pos, mass, null)) || dominantAt(pos, null);
+}
+/** Is this body still held by its planet? Drops the hold once it should no longer be. */
+function moonHeld(b) {
+  const H = b.moonOf;
+  if (!H) return null;
+  if (!H.alive || !b.alive || H.m < b.m * 2) { b.moonOf = null; return null; }
+  const r = b.p.distanceTo(H.p);
+  const E = b.v.distanceToSquared(H.v) / 2 - G * settings.gravity * (H.m + b.m) / Math.max(r, 1e-12);
+  if (r > MOON_REACH * 1.5 || E >= 0) { b.moonOf = null; return null; }
+  return H;
+}
+
 /** The body whose gravity dominates at a point — used for auto-orbit. */
 function dominantAt(pos, exclude) {
   let best = null, bestPull = 0;
@@ -18944,7 +19016,7 @@ function shareMomentum(b, P, circular) {
   // past at escape speed just flies by.
   if (vrel.lengthSq() / 2 - mu / Math.max(r, 1e-12) >= 0) return;
   // Everything the primary is already carrying round, which must come with it.
-  const family = sim.bodies.filter(o => o !== b && o !== P && o.alive && dominantAt(o.p, o) === P);
+  const family = sim.bodies.filter(o => o !== b && o !== P && o.alive && (o.moonOf === P || dominantAt(o.p, o) === P));
   const vcm = P.v.clone();
   const dv = vrel.clone().multiplyScalar(-mb / M);
   P.v.copy(vcm).add(dv);
@@ -19317,7 +19389,7 @@ function panBy(dx, dy) {
 
 function velocityFromDrag() {
   const pos = input.placePos;
-  const primary = dominantAt(pos, null);
+  const primary = placePrimary(pos, (TYPES[input.armed] || {}).mass || 0);
   let vRef;
   if (primary) {
     const d = Math.max(primary.p.distanceTo(pos), 1e-9);
@@ -19440,7 +19512,7 @@ function updateHolo() {
   holo.ball.scale.setScalar(Math.max(r, 7 * wpp));
   holo.ball.material.uniforms.uT.value = performance.now() / 1000;
 
-  const P = dominantAt(pos, null);
+  const P = placePrimary(pos, def.mass || 0);
   const tag = $('an-holo-tag');
   const sx = placing ? input.x0 : input.hx, sy = placing ? input.y0 : input.hy;
   if (!P || !P.alive || !(P.m > 0)) {
@@ -19532,7 +19604,7 @@ function dropArmed() {
   if (!input.armed || !input.placePos) return;
   if (sim.bodies.length >= MAX_BODIES) { toast('Universe is full — clear some bodies'); return; }
   const vel = velocityFromDrag();
-  const primary = dominantAt(input.placePos, null);
+  const primary = placePrimary(input.placePos, (TYPES[input.armed] || {}).mass || 0);
   const tapped = Math.hypot(input.x - input.x0, input.y - input.y0) < 6;
   if (TYPES[input.armed].kind === 'bary') {
     const B = makeBary(input.placePos, primary ? primary.v.clone() : new THREE.Vector3());
@@ -19560,6 +19632,11 @@ function dropArmed() {
     return;
   }
   if (primary && primary.alive && (b.kind === 'body' || b.kind === 'bh')) shareMomentum(b, primary, tapped);
+  // a moon placed within reach of its planet is held by it (see MOON_REACH)
+  if (b.kind === 'body' && primary && moonHostAt(b.p, b.m, b) === primary) { b.moonOf = primary; moonHeld(b); }
+  // its pull from everything now, so the first step does not start it with none (which threw
+  // a moon placed far from its planet onto a stretched orbit: the Sun's pull missing for half a step)
+  computeAccel();
   select(b);
   // A galaxy is tens of thousands of light-years wide: pull back to see it.
   if (b.kind === 'gal') frameOn(b, 2.6);
@@ -23741,7 +23818,7 @@ function saveUniverse() {
               ax: b.galAxis ? b.galAxis.toArray() : null }
           : null,
         st: b.stripped, m0: b.m0, sc: b.scars, sn: b.scarCount, sy: b.shy === true ? 1 : (b.shy || 0), lk: b.look || 1, ai: b.air,
-        bd: b.bands || null, tf: b.terra, tfo: b.terraOn, wa: b.water, pr: b.proto ? (b.protoIce ? 2 : 1) : 0, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, rs: b.resurfaced ? 1 : 0,
+        bd: b.bands || null, tf: b.terra, tfo: b.terraOn, wa: b.water, pr: b.proto ? (b.protoIce ? 2 : 1) : 0, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, mo: b.moonOf && b.moonOf.alive ? sim.bodies.indexOf(b.moonOf) : undefined, rs: b.resurfaced ? 1 : 0,
         cl: b.kind === 'gas' ? { age: b.clumpAge, life: b.clumpLife, t: b.temp } : null,
         // A protoplanetary disc is saved with its star, not on its own.
         dc: b.disc && b.disc.alive
@@ -23772,6 +23849,7 @@ function loadUniverse() {
   // keeps today's default for it.
   for (const k in (data.sn || {})) if (k in snSet) snSet[k] = data.sn[k];
   sim.time = data.t || 0;
+  const madeFrom = new Map();
   for (const s of data.bodies || []) {
     if (!TYPES[s.ty]) continue;
     const b = makeBody(s.ty, new V3().fromArray(s.p), new V3().fromArray(s.v), {
@@ -23782,6 +23860,7 @@ function loadUniverse() {
       // The disc is restored below with its saved budget, not a fresh one.
       noDisc: true
     });
+    madeFrom.set(s, b);
     if (s.sc && s.sc.length) { b.scars = s.sc; b.scarCount = s.sn || s.sc.length; buildScars(b); }
     // how much life it had and has lost, so an extinction still recovers after loading
     if (s.pr) { b.proto = true; b.protoIce = s.pr === 2; }
@@ -23830,6 +23909,8 @@ function loadUniverse() {
       if (s.dc.swarm) { d.swarm = true; d.plan = []; d.protoM = s.dc.pm || 0; }
     }
   }
+  // moons held by their planets (see MOON_REACH)
+  for (const [s, b] of madeFrom) if (s.mo != null && s.mo >= 0) { const H = madeFrom.get((data.bodies || [])[s.mo]); if (H) b.moonOf = H; }
   if (data.cam) {
     view.target.fromArray(data.cam.t);
     view.dist = data.cam.d; view.yaw = data.cam.y; view.pitch = data.cam.p;
