@@ -1788,6 +1788,8 @@ function earthLandRows() {
   }
   return (EARTH_LAND = { W, H, col, rows, land });
 }
+/** How far either side of sea level a terran shore blends, in height units (a pixel or two). */
+const TERRAN_SHORE = 0.012;
 function earthLandColour(ctx, W, H, hgt, seaLevel, seed) {
   const E = earthLandRows(), img = ctx.getImageData(0, 0, W, H), d = img.data;
   /* The world is split into big irregular regions, and each region is a piece
@@ -1813,35 +1815,38 @@ function earthLandColour(ctx, W, H, hgt, seaLevel, seed) {
     const latDeg = Math.abs(0.5 - (y + 0.5) / H) * 180;
     const polar = smoothstep(clamp((latDeg - 50) / 16, 0, 1));
     if (polar >= 1) continue;
-    // the same latitude on the Earth (or the nearest one with land on it)
-    const ey0 = Math.min(E.H - 1, Math.floor((y + 0.5) / H * E.H));
-    let ey = ey0;
-    for (let k = 0; ey >= 0 && ey < E.H && !E.rows[ey].length && k < E.H; k++) ey += ey < E.H / 2 ? 1 : -1;
-    ey = clamp(ey, 0, E.H - 1);
+    /* The same latitude on the Earth, and only where the Earth has a fair share
+       of land at that latitude. Where it has hardly any (most of the far
+       south), borrowing from nearby latitudes copied one row of land down many
+       rows of this world: lines running towards the pole. There the world's own
+       painted ground is used instead, and the picture fades in where the
+       Earth's land does. */
+    const ey = Math.min(E.H - 1, Math.floor((y + 0.5) / H * E.H));
     const row = E.rows[ey];
     if (!row || !row.length) continue;
+    const dense = smoothstep(clamp((row.length / E.W - 0.03) / 0.08, 0, 1));
+    const photo = (1 - polar) * dense;
+    if (photo <= 0) continue;
     for (let x = 0; x < W; x++) {
       const k = y * W + x;
-      if (!(hgt[k] > seaLevel)) continue;
+      // (the same soft shore as the painted ground: see TERRAN_SHORE)
+      const shore = smoothstep(clamp((hgt[k] - seaLevel) / TERRAN_SHORE + 0.5, 0, 1));
+      if (shore <= 0) continue;
       const i = k * 4;
       /* Its own ice caps and snow stay, and where the ice thins at a cap's edge
          the Earth's ground comes in gradually, not pixel by pixel (which cut the
          cap's soft edge into blocks). */
       const icy = clamp((Math.min(d[i], d[i + 1], d[i + 2]) - 175) / 55, 0, 1);
-      const keep = Math.max(polar, icy);
+      const keep = Math.max(1 - photo * shore, icy);
       if (keep >= 1) continue;
       const u = x / W, v = y / H;
       const z = Math.floor(clamp((zone(u, v) - 0.25) / 0.5, 0, 0.999) * NZ);
       let j = -1;
-      // a few rows nearer the equator if this latitude of the Earth is nearly all sea
-      for (let dy = 0; dy <= 24 && j < 0; dy += 6) {
-        const yy = clamp(ey + (ey < E.H / 2 ? dy : -dy), 0, E.H - 1);
-        for (let n = 0; n < 12; n++) {
-          const ex = Math.floor(x * sx + slide[(z * 5 + n * 7) % 23] * E.W) % E.W;
-          if (E.land[yy * E.W + ex] && !sea((yy * E.W + ex) * 4)) { j = (yy * E.W + ex) * 4; break; }
-        }
+      for (let n = 0; n < 16; n++) {
+        const ex = Math.floor(x * sx + slide[(z * 5 + n * 7) % 23] * E.W) % E.W;
+        if (E.land[ey * E.W + ex] && !sea((ey * E.W + ex) * 4)) { j = (ey * E.W + ex) * 4; break; }
       }
-      if (j < 0) j = (ey * E.W + row[Math.floor((u + slide[z]) * row.length) % row.length]) * 4;
+      if (j < 0) continue;                 // nothing of the Earth's here: the world's own ground stays
       // the height still shades it: high ground a little paler and greyer
       const hi = clamp((hgt[k] - seaLevel) / 0.4, 0, 1) * 0.25;
       d[i] = lerp(lerp(E.col[j], 150, hi), d[i], keep);
@@ -2359,26 +2364,36 @@ const SURFACE = {
     const hgtT = pixelPass(ctx, W, H, (u, v, lat) => {
       const e = elev(u, v);
       const cold = Math.pow(Math.abs(lat) / (Math.PI / 2), 1.6);
-      if (e < sea) return ramp(bed, e / sea);
+      /* The shore is drawn soft, a pixel or two of blend between sea floor and
+         land, not land-or-not per pixel, which drew every coast as a staircase
+         (plain to see up close, and worst near the poles). */
+      const shore = smoothstep(clamp((e - sea) / TERRAN_SHORE + 0.5, 0, 1));
+      if (shore <= 0) return ramp(bed, e / sea);
+      const landC = terranLand(Math.max(e, sea), u, v, cold);
+      return shore >= 1 ? landC : mix(ramp(bed, Math.min(e, sea) / sea), landC, shore);
+    },
+    (u, v) => {
+      const e = elev(u, v);
+      return e <= sea ? e : e + Math.max(0, mount(u, v) - 0.62) * 0.55;
+    });
+    function terranLand(e, u, v, cold) {
       const h = (e - sea) / (1 - sea);
       const dryness = clamp(arid(u, v) * 1.2 - 0.32 + cold * 0.2, 0, 1);
       const green = ramp([[0, [150, 140, 96]], [0.03, [70, 112, 50]], [0.35, [40, 86, 40]], [0.65, [92, 92, 58]], [1, [126, 116, 96]]], h);
       const dry = ramp([[0, [150, 122, 80]], [0.3, [126, 98, 60]], [0.7, [104, 84, 58]], [1, [128, 116, 100]]], h);
       let c = mix(green, dry, dryness);
       const m = mount(u, v);
-      if (h > 0.32 && m > 0.62) c = mix(c, [176, 172, 168], (m - 0.62) * 2.2);
+      // bare rock on the ranges, coming in with height (a hard 'high enough or
+      // not' here drew a sharp grey line along the contour)
+      if (m > 0.62) c = mix(c, [176, 172, 168], (m - 0.62) * 2.2 * smoothstep(clamp((h - 0.24) / 0.16, 0, 1)));
       if (h > 0.8) c = mix(c, [244, 246, 252], clamp((h - 0.8) * 3.5, 0, 1));
       if (cold > 0.72) c = mix(c, [232, 238, 246], (cold - 0.72) * 2.4);
       return c;
-    },
+    }
     /* Relief: no longer pinned flat below sea level. The sea floor is real
        ground now — trenches, shelves and all — because the water is a separate
        surface lying over it and finds its own level. Ridged mountain noise is
        added on the land only, so ranges stand above the plains they run through. */
-    (u, v) => {
-      const e = elev(u, v);
-      return e <= sea ? e : e + Math.max(0, mount(u, v) - 0.62) * 0.55;
-    });
     iceCaps(ctx, W, H, rng, o.caps != null ? o.caps : 0.14, [238, 244, 252]);
     return hgtT;
   },
@@ -9667,6 +9682,59 @@ function digCraters(hgt, W, H, log) {
   }
 }
 
+/**
+ * Near a pole, a row of the map is wrapped round a smaller and smaller circle:
+ * at 80 degrees each pixel covers a sixth of the ground one at the equator does,
+ * and at the pole all of them meet in a point. So any change along a row there
+ * is drawn as a streak running into the pole. Each row is smoothed along its
+ * length by as much as it is squeezed (nothing below 60 degrees, a pixel or so
+ * at 70, the whole row averaged at the pole), so every pixel stands for about
+ * the same width of ground everywhere, and nothing is left to streak.
+ */
+/** How far evenPoles smooths a row of a map H tall, in pixels either side (0: not at all). */
+function evenPolesRadius(y, W, H) {
+  const lat = Math.abs(0.5 - (y + 0.5) / H) * Math.PI;
+  if (lat < Math.PI / 3) return 0;                         // below 60 degrees: as painted
+  return Math.min(Math.floor(W / 2), Math.round(0.5 / Math.max(Math.cos(lat), 1e-4)));
+}
+/** evenPoles for a height field. */
+function evenPolesField(f, W, H) {
+  const row = new Float32Array(W);
+  for (let y = 0; y < H; y++) {
+    const r = evenPolesRadius(y, W, H);
+    if (r < 1) continue;
+    const o = y * W, n = 2 * r + 1;
+    for (let x = 0; x < W; x++) row[x] = f[o + x];
+    let acc = 0;
+    for (let k = -r; k <= r; k++) acc += row[((k % W) + W) % W];
+    for (let x = 0; x < W; x++) {
+      f[o + x] = acc / n;
+      acc += row[(x + r + 1) % W] - row[((x - r) % W + W) % W];
+    }
+  }
+}
+function evenPoles(cv) {
+  const W = cv.width, H = cv.height, ctx = cv.getContext('2d');
+  const img = ctx.getImageData(0, 0, W, H), d = img.data;
+  const row = new Float32Array(W * 3), acc = new Float32Array(3);
+  for (let y = 0; y < H; y++) {
+    const r = evenPolesRadius(y, W, H);
+    if (r < 1) continue;
+    const o = y * W * 4;
+    for (let x = 0; x < W; x++) { row[x * 3] = d[o + x * 4]; row[x * 3 + 1] = d[o + x * 4 + 1]; row[x * 3 + 2] = d[o + x * 4 + 2]; }
+    // a running box of 2r+1 pixels, round the world
+    const n = 2 * r + 1;
+    acc[0] = acc[1] = acc[2] = 0;
+    for (let k = -r; k <= r; k++) { const q = ((k % W) + W) % W; acc[0] += row[q * 3]; acc[1] += row[q * 3 + 1]; acc[2] += row[q * 3 + 2]; }
+    for (let x = 0; x < W; x++) {
+      d[o + x * 4] = acc[0] / n; d[o + x * 4 + 1] = acc[1] / n; d[o + x * 4 + 2] = acc[2] / n;
+      const add = (x + r + 1) % W, sub = ((x - r) % W + W) % W;
+      acc[0] += row[add * 3] - row[sub * 3]; acc[1] += row[add * 3 + 1] - row[sub * 3 + 1]; acc[2] += row[add * 3 + 2] - row[sub * 3 + 2];
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
 function surfaceTexture(type, seed, later) {
   const def = TYPES[type];
   if (!def.surf) return null;
@@ -9703,6 +9771,9 @@ function surfaceTexture(type, seed, later) {
       earthLandColour(cv.getContext('2d'), W, H, hgt, (def.opts && def.opts.sea != null) ? def.opts.sea : 0.5, hashStr(key));
     // the painted craters are real hollows in the ground, not just shading
     if (hgt) digCraters(hgt, W, H, craterLog);
+    evenPoles(cv);
+    // and the ground's heights the same way, or its shading streaks there instead
+    if (hgt) evenPolesField(hgt, W, H);
     craterLog = null;
     if (layer) { const st = stormTexture(key); st.image = layer; st.needsUpdate = true; }
     // A painter may hand back the height field it shaded from, so the same
