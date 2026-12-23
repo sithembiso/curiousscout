@@ -10965,6 +10965,8 @@ function lodSwap(on) {
         p.surf.geometry = lo;
         // the lava lying on the ground goes with it
         if (p.lavaLakes && p.lavaLakes.geometry === fine) { lodSwapped.push([p.lavaLakes, fine]); p.lavaLakes.geometry = lo; }
+        // and so does the flowing ice
+        if (p.ice && p.ice.geometry === fine) { lodSwapped.push([p.ice, fine]); p.ice.geometry = lo; }
       }
     }
     for (const sh of [p.sea, p.storm]) {
@@ -18005,6 +18007,108 @@ function apparentPx(b) {
   return visRadius(b) / worldPerPixel(Math.max(d, 1e-18));
 }
 
+
+/* ------------------------------------------------------------- flowing ice */
+/*
+ * The ice on a world with water behaves like a thick, slow fluid. How far its
+ * polar sheets reach follows the temperature (none at all above 15 °C, the
+ * whole world frozen over by about -57 °C; about 15° from each pole at the
+ * Earth's temperature in the game), but the edge does not just slide there: it is a spring, so when the
+ * world warms or cools the sheets surge past where they belong, slosh back, and
+ * settle in a few big wobbles, womp-wump-womp-wump. All the while the edge
+ * bulges into lobes that drift round the world, pushed out further the faster
+ * the ice is moving, the way a glacier's snout spreads when it surges.
+ *
+ * It is a shell over the ground (and over the sea, where the ground is under
+ * water): the same mesh as the ground, lifted to whichever is higher. The
+ * wobble runs on the real clock, so it can be watched at any time speed.
+ */
+const ICE_WARM = 288, ICE_SPAN = 72;    // K: no ice above ICE_WARM; frozen over ICE_SPAN below it
+const ICE_K = Math.pow(TAU / 2.6, 2);   // the spring: one womp-wump about every 2.6 seconds
+const ICE_DAMP = 2 * 0.16 * Math.sqrt(ICE_K);   // lightly damped, so it wobbles a few times
+const ICE_VERT_HEAD = `
+uniform float uSea; varying vec3 vIceP;`;
+const ICE_VERT = `
+vec3 transformed = vec3(position);
+{ float rr = length(position); transformed *= max(rr, uSea) / max(rr, 1e-6) * 1.004; }
+vIceP = normalize(position);`;
+const ICE_FRAG_HEAD = `
+uniform float uReachN, uReachS, uLobeN, uLobeS, uT; varying vec3 vIceP;
+float iceHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float iceNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(iceHash(i), iceHash(i + vec3(1,0,0)), f.x), mix(iceHash(i + vec3(0,1,0)), iceHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(iceHash(i + vec3(0,0,1)), iceHash(i + vec3(1,0,1)), f.x), mix(iceHash(i + vec3(0,1,1)), iceHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`;
+const ICE_FRAG = `
+{
+  float north = step(0.0, vIceP.y);
+  float fromPole = degrees(acos(clamp(abs(vIceP.y), 0.0, 1.0)));
+  float lon = atan(vIceP.z, vIceP.x);
+  float reach = mix(uReachS, uReachN, north), lobe = mix(uLobeS, uLobeN, north);
+  // lobes that drift round the world, and a ragged edge on top
+  float ph = north > 0.5 ? 0.0 : 2.1;
+  float wav = sin(lon * 3.0 + uT * 0.55 + ph) * 0.55 + sin(lon * 5.0 - uT * 0.8 + ph * 1.7) * 0.3 + sin(lon * 8.0 + uT * 1.3) * 0.15;
+  float rag = (iceNoise(vIceP * 14.0) - 0.5) * 4.0 + (iceNoise(vIceP * 40.0) - 0.5) * 1.5;
+  float edge = reach + wav * lobe + rag * min(1.0, reach / 6.0);
+  float a = smoothstep(edge + 1.2, edge - 1.2, fromPole) * step(0.05, reach);
+  if (a < 0.003) discard;
+  // fresh, thin ice at the edge is bluer; the old sheet behind is white, streaked by its flow
+  float inner = clamp((edge - fromPole) / 8.0, 0.0, 1.0);
+  float streak = iceNoise(vec3(lon * 6.0, fromPole * 0.35, uT * 0.05)) * 0.12;
+  vec3 ice = mix(vec3(0.70, 0.84, 0.97), vec3(0.95, 0.97, 1.0), inner) - streak * vec3(0.6, 0.4, 0.2);
+  diffuseColor = vec4(ice, a);
+}`;
+
+/** The polar sheets' reach (degrees from the pole) that a temperature calls for. */
+const iceReachFor = (T) => clamp((ICE_WARM - T) / ICE_SPAN, 0, 1) * 90;
+/** Does this world get flowing ice? Worlds with seas of water (not methane, and not icy worlds, which freeze whole). */
+const flowsIce = (b) => !!(b.parts && b.parts.sea && b.parts.surf && !TYPES[b.type].sea && !isIcyOcean(b) && !b.ownGeo);
+
+function updateIce(b, p, tiny) {
+  if (!flowsIce(b)) { if (p.ice) p.ice.visible = false; return; }
+  const now = performance.now() / 1000;
+  const dt = b._iceT ? clamp(now - b._iceT, 0, 0.05) : 0;
+  b._iceT = now;
+  const target = iceReachFor(b.temp || 288);
+  if (!b.iceFlow) b.iceFlow = { r: target, v: 0, t: Math.random() * 100 };
+  const F = b.iceFlow;
+  // the spring: pulled toward where it belongs, overshooting, sloshing back
+  F.v += (ICE_K * (target - F.r) - ICE_DAMP * F.v) * dt;
+  F.r += F.v * dt;
+  // at the equator (frozen over) or the poles (all melted) it bounces back, womp
+  if (F.r > 90) { F.r = 90; if (F.v > 0) F.v *= -0.45; }
+  if (F.r < 0) { F.r = 0; if (F.v < 0) F.v *= -0.3; }
+  F.t += dt * (1 + Math.min(Math.abs(F.v) * 0.15, 3));     // the lobes drift faster while it surges
+  if (!p.ice) {
+    const mat = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.55, metalness: 0.02 });
+    const U = { uSea: { value: 1 }, uReachN: { value: 0 }, uReachS: { value: 0 }, uLobeN: { value: 0 }, uLobeS: { value: 0 }, uT: { value: 0 } };
+    mat.userData.ice = U;
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + ICE_VERT_HEAD)
+        .replace('#include <begin_vertex>', ICE_VERT);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + ICE_FRAG_HEAD)
+        .replace('#include <color_fragment>', '#include <color_fragment>' + ICE_FRAG);
+    };
+    p.ice = new THREE.Mesh(p.surf.geometry, mat);
+    p.ice.renderOrder = 1.5;          // over the sea (1), under the clouds (2)
+    p.surf.parent.add(p.ice);
+  }
+  const ice = p.ice;
+  ice.visible = !tiny && p.surf.visible !== false && F.r > 0.05;
+  if (!ice.visible) return;
+  if (ice.geometry !== p.surf.geometry) ice.geometry = p.surf.geometry;
+  ice.position.copy(p.surf.position); ice.rotation.copy(p.surf.rotation); ice.scale.copy(p.surf.scale);
+  const U = ice.material.userData.ice;
+  U.uSea.value = seaRadius(b);
+  // the two sheets wobble a little out of step, as two real ones would
+  const lobe = 2.5 + Math.min(Math.abs(F.v) * 0.5, 14);
+  U.uReachN.value = F.r; U.uReachS.value = clamp(F.r + F.v * 0.12, 0, 90);
+  U.uLobeN.value = lobe; U.uLobeS.value = lobe * 0.9;
+  U.uT.value = F.t;
+}
+
 /* ========================================================== visual update   */
 
 const _dir = new THREE.Vector3();
@@ -18626,6 +18730,7 @@ function updateVisuals(realDt, simDt) {
     }
 
     if (p.surf && !tiny) p.surf.rotation.y = b.rot;
+    updateIce(b, p, tiny);
     if (p.storm) { p.storm.visible = !tiny; if (!tiny) p.storm.rotation.y = b.rot + GAS_T.value * (b.stormDrift || 0); }
     if (p.cloud) p.cloud.rotation.y = b.rot * 1.12;
     updateDust(b, def, p, simDt, tiny);
