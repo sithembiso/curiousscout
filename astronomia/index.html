@@ -863,6 +863,16 @@
 
 .an-pay p{margin:0 0 12px;line-height:1.5}
 .an-pay-link{display:inline-block;padding:10px 16px;border-radius:8px;background:#ffdd00;color:#1a1a1a;font-weight:700;text-decoration:none}
+
+/* graph */
+#an-graph{position:fixed;left:16px;bottom:84px;width:340px;padding:10px 12px;z-index:40;display:none}
+.an-graph-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.an-graph-h b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.an-graph-h select{font:inherit;font-size:13px;background:rgba(255,255,255,.06);color:inherit;border:1px solid rgba(255,255,255,.14);border-radius:6px;padding:3px 6px}
+.an-graph-h button{padding:3px 8px;font-size:12px}
+#gr-cv{width:100%;height:140px;display:block;border-radius:6px}
+.an-graph-f{display:flex;justify-content:space-between;font-size:12px;opacity:.75;margin-top:5px}
+#an-rewind:disabled{opacity:.35;cursor:default}
 </style>
   <script defer src="../analytics.js"></script>
 </head>
@@ -894,6 +904,7 @@
     </div>
 
     <div class="an-time panel">
+      <button id="an-rewind" title="Rewind (Z)" aria-label="Rewind" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
       <button id="an-play" title="Play / pause (Space)" aria-label="Play or pause"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
       <button id="an-slower" title="Slower (,)" aria-label="Slower"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/></svg></button>
       <div class="an-rate" id="an-rate" title="Click to type any speed — e.g. 1e-24 sec, 5 minutes, 100 years"><b id="an-rate-val">1</b><span id="an-rate-unit">days / sec</span><input id="an-rate-in" type="text" spellcheck="false" autocomplete="off" aria-label="Time speed"></div>
@@ -4161,6 +4172,7 @@ const settings = {
   tideHeat: true,        // …and let the kneading raise the body's internal temperature
   trails: true,
   labels: true,
+  soi: false,
   movie: false,          // Movie mode: city lights, lens flares, sharper picture, no labels or trails
   borders: false,        // country borders drawn on the Earth
   lensing: true,
@@ -18730,6 +18742,9 @@ function updateVisuals(realDt, simDt) {
   const fxDt = sim.running ? realDt : 0;
   GAS_T.value += fxDt;              // gas giants' clouds swirl while the game runs
   updateEntry(fxDt);                // meteors burning up in the air
+  rewindTick();
+  graphTick();
+  updateSOI();
   // Worlds part-way inside one another. First, because finishing one removes a body.
   updateEngulf(sim.running ? simDt : 0);     // collisions on the game clock: their real length
   updateTsunamis(fxDt);
@@ -19778,6 +19793,54 @@ function buildHolo() {
   holo.g = g; holo.ball = ball; holo.ring = ring; holo.link = link;
 }
 
+/**
+ * The path a body being thrown will take round what it goes round, drawn
+ * before it is let go: a closed orbit, a fall onto the surface, or an escape.
+ * Worked out on the spot, round that body's pull alone.
+ */
+const HOLO_PATH_N = 480;
+function holoPath(P, pos, def) {
+  if (!holo.g) buildHolo();
+  if (!holo.path) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(HOLO_PATH_N * 3), 3));
+    holo.path = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.85, depthWrite: false }));
+    holo.path.frustumCulled = false;
+    holo.path.renderOrder = 7;
+    holo.g.add(holo.path);
+  }
+  const r = pos.clone().sub(P.p), v = velocityFromDrag().sub(P.v);
+  const d0 = r.length(), mu = G * settings.gravity * (pullMass(P, d0) + (def.mass || 0));
+  const E = v.lengthSq() / 2 - mu / d0;
+  const total = E < 0 ? TAU * Math.sqrt(Math.pow(-mu / (2 * E), 3) / mu) * 1.01 : 25 * d0 / Math.max(v.length(), 1e-12);
+  const surf = P.kind === 'gal' ? 0 : surfaceR(P), far = d0 * 60;
+  const arr = holo.path.geometry.attributes.position.array;
+  const acc = new THREE.Vector3();
+  const accel = () => { const rr = r.length(); return acc.copy(r).multiplyScalar(-mu / (rr * rr * rr)); };
+  let fate = E < 0 ? 'orbit' : 'escape', n = 0, t = 0;
+  accel();
+  const step = total / (HOLO_PATH_N - 1);
+  for (; n < HOLO_PATH_N; n++) {
+    arr[n * 3] = r.x; arr[n * 3 + 1] = r.y; arr[n * 3 + 2] = r.z;
+    const rr = r.length();
+    if (rr < surf) { fate = 'hit'; n++; break; }
+    if (rr > far) { n++; break; }
+    // small steps near the close end of the orbit, where it moves fastest
+    let left = step;
+    for (let k = 0; k < 200 && left > 0; k++) {
+      const h = Math.min(left, 0.004 * Math.pow(r.length(), 1.5) / Math.sqrt(mu));
+      v.addScaledVector(acc, h / 2); r.addScaledVector(v, h); accel(); v.addScaledVector(acc, h / 2);
+      left -= h; t += h;
+    }
+  }
+  holo.path.geometry.setDrawRange(0, n);
+  holo.path.geometry.attributes.position.needsUpdate = true;
+  holo.path.position.copy(P.p);
+  holo.path.visible = true;
+  holo.path.material.color.setHex(fate === 'hit' ? 0xff9a7a : fate === 'escape' ? 0xffe08a : 0x9fdcff);
+  return fate;
+}
+
 function hideHolo() {
   if (holo.g) holo.g.visible = false;
   const t = $('an-holo-tag'); if (t && t.style.display !== 'none') t.style.display = 'none';
@@ -19836,11 +19899,12 @@ function updateHolo() {
     holo.ring.material.dashSize = 0.012; holo.ring.material.gapSize = 0.008;
     holo.ring.visible = true;
   } else holo.ring.visible = false;
+  const fate = dragged && d > 0 ? holoPath(P, pos, def) : (holo.path && (holo.path.visible = false), null);
   // how far, and how long the orbit takes
   const mu = G * settings.gravity * (pullMass(P, d) + def.mass);
   const T = TAU * Math.sqrt(d * d * d / Math.max(mu, 1e-30));
   $('an-holo-d').textContent = P.kind === 'gal' ? fmtDist(d) + ' from ' + P.name : fmtDist(surfaceGap(pos, P)) + ' above ' + P.name;
-  $('an-holo-o').textContent = 'orbit ' + (T >= 365.25 ? prec(T / 365.25, 3) + (T < 365.25 * 1.0005 ? ' year' : ' years') : fmtSpan(T));
+  $('an-holo-o').textContent = fate === 'hit' ? 'will hit ' + P.name : fate === 'escape' ? 'escapes ' + P.name : 'orbit ' + (T >= 365.25 ? prec(T / 365.25, 3) + (T < 365.25 * 1.0005 ? ' year' : ' years') : fmtSpan(T));
   const tx = sx + 16, ty = sy + 22;
   $('an-holo-d').setAttribute('x', tx); $('an-holo-d').setAttribute('y', ty);
   $('an-holo-o').setAttribute('x', tx); $('an-holo-o').setAttribute('y', ty + 15);
@@ -19941,7 +20005,8 @@ function dropArmed() {
 /* ---------------------------------------------------------------- keyboard  */
 
 function onKey(e) {
-  if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if ((e.key === 'z' || e.key === 'Z') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); rewindBack(); return; }
   // Ctrl+R opens the Tools menu instead of reloading the page — and while the
   // swipe is switched on, pressing it again switches it straight back off.
   if (e.ctrlKey && !e.altKey && (e.key === 'r' || e.key === 'R')) {
@@ -20632,6 +20697,7 @@ function customiseHTML(b) {
       '<p class="an-note">Edges are measured in the body\'s own widths. Real rings sit inside the Roche limit, which is why they never clump into a moon.</p>';
   }
 
+  h += makeupHTML(b);
   if (canHoldWater(b)) {
     h += '<div class="an-sub">Water</div>' +
       '<div class="an-field"><label>Water amount <b id="is-wat-v"></b></label>' +
@@ -21293,7 +21359,7 @@ function renderInspector() {
     (b.disc && b.disc.alive ? discHTML(b.disc) : '') +
     terraHTML(b) +
     customiseHTML(b) +
-    '<div class="an-row"><button id="is-follow">' + (sim.follow === b ? 'UNFOLLOW' : 'FOLLOW') + '</button><button id="is-zoom">ZOOM TO</button></div>' +
+    '<div class="an-row"><button id="is-follow">' + (sim.follow === b ? 'UNFOLLOW' : 'FOLLOW') + '</button><button id="is-zoom">ZOOM TO</button><button id="is-graph">GRAPH</button></div>' +
     (land.b === b
       ? '<div class="an-row"><button id="is-land">TAKE OFF</button></div>'
       : landBlock(b) ? '' : '<div class="an-row"><button id="is-land">LAND</button></div>') +
@@ -21362,6 +21428,8 @@ function renderInspector() {
     renderInspector();
   });
   $('is-zoom').addEventListener('click', () => { frameOn(b, 9); sim.follow = b; renderInspector(); });
+  $('is-graph').addEventListener('click', () => openGraph(b));
+  bindMakeup(b);
   const landBtn = $('is-land');
   if (landBtn) landBtn.addEventListener('click', () => { if (land.b === b) leaveSurface(); else landOn(b); });
   $('is-shatter').addEventListener('click', () => shatterBody(b));
@@ -21664,6 +21732,7 @@ function openSettings() {
     tgl('st-movie', 'Movie mode', 'For watching: city lights on the night side of living worlds, lens flares from bright stars and a sharper picture, with the labels and orbit trails hidden. Switch it off to get them back.') +
     tgl('st-trails', 'Orbit trails', 'Trace the paths of the 28 most massive bodies.') +
     tgl('st-labels', 'Name labels', '') +
+    tgl('st-soi', 'Spheres of influence', 'Ring each world with the reach inside which its own pull beats its star\u2019s: a moon has to stay well inside it.') +
     tgl('st-lens', 'Gravitational lensing', 'Bend light around black holes. Costs a little performance.') +
     '<div class="an-toggle"><div>Frame rate<small id="st-fps-d"></small></div><div class="an-row" style="margin:0;flex:none">' +
     FPS_CAPS.map(c => '<button id="st-fps-' + c + '" style="padding:6px 7px">' + String(c).toUpperCase() + '</button>').join('') + '</div></div>' +
@@ -21784,6 +21853,7 @@ function openSettings() {
   syncFps();
 
   bindTgl('st-tidal', 'tidal');
+  bindTgl('st-soi', 'soi');
   bindTgl('st-decay', 'decay');
   bindSld('st-decayb', (v) => v < 0.05 ? 'real speed' : '×' + fmtBoost(Math.pow(10, v)),
     (v) => { settings.decayBoost = Math.pow(10, v); });
@@ -24077,16 +24147,93 @@ const PRESETS = [
   }
 ];
 
+
+/* ---------------------------------------------------------- what if...? */
+/*
+ * Ready-made disasters to watch: each starts from the Solar System (or a
+ * scene of its own) with one thing changed, and then the physics takes over.
+ */
+const whatIfFind = (name) => sim.bodies.find(b => b.name === name);
+const whatIfMoon = () => sim.bodies.find(b => b.type === 'sol_luna');
+function whatIfOffset(body, dp, dv) {
+  // a body moves with everything that goes round it
+  const family = sim.bodies.filter(o => o !== body && o.alive && dominantAt(o.p, o) === body);
+  for (const o of [body, ...family]) { o.p.add(dp); o.v.add(dv); }
+}
+const WHAT_IFS = [
+  {
+    name: 'What if the Moon hit the Earth?', desc: 'The Moon stopped dead in its orbit. Nothing holds it up any more: it falls, and about five days later it arrives.',
+    dist: 1,
+    build() { buildSolarSystem(new V3(), new V3()); const E = whatIfFind('Earth'), M = whatIfMoon(); if (E && M) { M.v.copy(E.v); M.moonOf = null; } },
+    view() { const E = whatIfFind('Earth'); if (E) { frameOn(E, 40); sim.follow = E; } setTimeout(() => toast('Press \u25b6: the Moon is falling'), 1500); }
+  },
+  {
+    name: 'What if Jupiter visited the Earth?', desc: 'Jupiter, its moons and all, moved to just 8 million km from the Earth: 300 times the mass, close enough to pull the Earth and the Moon off their paths.',
+    dist: 1,
+    build() {
+      buildSolarSystem(new V3(), new V3());
+      const E = whatIfFind('Earth'), J = whatIfFind('Jupiter');
+      if (!E || !J) return;
+      const side = new V3(0, 1, 0).cross(E.p.clone().normalize()).normalize();
+      whatIfOffset(J, E.p.clone().addScaledVector(side, 8).sub(J.p), E.v.clone().sub(J.v));
+    },
+    view() { const E = whatIfFind('Earth'); if (E) { view.target.copy(E.p); view.dist = 30; sim.follow = E; } setTimeout(() => toast('Press \u25b6 and watch the Earth and the Moon'), 1500); }
+  },
+  {
+    name: 'What if a black hole passed through?', desc: 'A black hole ten times the Sun\u2019s mass, coming in from the edge of the Solar System at 30 km/s, aimed to miss the Sun by 2 AU.',
+    dist: 6000,
+    build() {
+      buildSolarSystem(new V3(), new V3());
+      const bh = makeBody('black_hole', new V3(-40 * AU, 3 * AU, 2 * AU), new V3(2.592, 0, 0), { name: 'Wanderer' });
+      bh.p.z += 2 * AU;
+    },
+    view() { view.dist = 60 * AU; setTimeout(() => toast('Press \u25b6 and speed time up: the black hole is on its way'), 1500); }
+  },
+  {
+    name: 'What if the Sun disappeared?', desc: 'The Sun gone in an instant. With nothing to go round, every planet carries straight on, out into the dark.',
+    dist: 3400,
+    build() { buildSolarSystem(new V3(), new V3()); const S = sim.bodies.find(b => b.name === 'Sun'); if (S) { removeBody(S); compact(); } },
+    view() { view.dist = 6 * AU; setTimeout(() => toast('Press \u25b6: the planets fly off in straight lines'), 1500); }
+  },
+  {
+    name: 'What if two Earths collided?', desc: 'Two copies of the Earth, head-on at 20 km/s: the kind of crash that made our Moon, only bigger.',
+    dist: 1,
+    build() {
+      makeBody('sun_like', new V3(-AU, 0, 0.3 * AU), new V3(), { name: 'Sun' });
+      makeBody('terrestrial', new V3(-0.15, 0, 0.02), new V3(0.864, 0, 0), { name: 'Earth A' });
+      makeBody('terrestrial', new V3(0.15, 0, -0.02), new V3(-0.864, 0, 0), { name: 'Earth B' });
+    },
+    view() { view.target.set(0, 0, 0); view.dist = 0.45; setRate(0.02); setTimeout(() => toast('Press \u25b6: they meet in about four hours of game time'), 1500); }
+  },
+  {
+    name: 'What if the Moon came too close?', desc: 'The Moon brought inside the Roche limit, where the Earth\u2019s pull on its near side beats its own gravity: it is torn apart, and the pieces spread into rings.',
+    dist: 1,
+    build() {
+      buildSolarSystem(new V3(), new V3());
+      const E = whatIfFind('Earth'), M = whatIfMoon();
+      if (!E || !M) return;
+      const dir = M.p.clone().sub(E.p).normalize();
+      M.p.copy(E.p).addScaledVector(dir, rocheLimit(E, M) * 0.85);
+      M.v.copy(circularVelocity(E, M.p));
+    },
+    view() { const E = whatIfFind('Earth'); if (E) { frameOn(E, 14); sim.follow = E; } setTimeout(() => toast('Press \u25b6 and watch the Moon break up'), 1500); }
+  }
+];
+
 function openSystems() {
   $('an-modal-title').textContent = 'Systems';
   let html = '<div class="an-presets">';
   PRESETS.forEach((p, i) => {
     html += '<button class="an-preset" data-i="' + i + '"><b>' + p.name + '</b><span>' + p.desc + '</span></button>';
   });
+  html += '</div><div class="an-sub" style="margin-top:16px">What if…?</div><div class="an-presets">';
+  WHAT_IFS.forEach((p, i) => {
+    html += '<button class="an-preset" data-w="' + i + '"><b>' + p.name + '</b><span>' + p.desc + '</span></button>';
+  });
   html += '</div>';
   $('an-modal-body').innerHTML = html;
   $('an-modal-body').querySelectorAll('.an-preset').forEach(btn => {
-    btn.addEventListener('click', () => { loadPreset(PRESETS[+btn.dataset.i]); closeModal(); });
+    btn.addEventListener('click', () => { loadPreset(btn.dataset.w != null ? WHAT_IFS[+btn.dataset.w] : PRESETS[+btn.dataset.i]); closeModal(); });
   });
   openModal();
 }
@@ -24117,6 +24264,7 @@ function clearAll() {
 }
 
 function loadPreset(p) {
+  rewind.snaps.length = 0; updateRewindBtn();
   clearAll();
   sim.running = false;
   // a map that sets its own decay speed (Neutron Waltz) does it for itself only
@@ -24137,6 +24285,221 @@ function loadPreset(p) {
   $('an-play').innerHTML = sim.running ? ICON_PAUSE : ICON_PLAY;
   $('an-hud-bodies').textContent = sim.bodies.length;
   toast(p.name);
+}
+
+/* ================================================================ rewind */
+/*
+ * Time can be run backwards: while the game plays, the whole universe is
+ * written down every couple of seconds (more rarely when it is crowded), and
+ * the rewind button (or Z) puts it back the way it was, one step at a time,
+ * up to about a minute and a half of play. The view stays where it is.
+ */
+const REWIND_EVERY = 2000, REWIND_MAX = 45;
+const rewind = { snaps: [], last: 0, busy: false };
+function rewindTick() {
+  if (!sim.running || rewind.busy || !sim.bodies.length) return;
+  const now = performance.now(), every = sim.bodies.length > 400 ? 5000 : REWIND_EVERY;
+  if (now - rewind.last < every) return;
+  rewind.last = now;
+  try {
+    rewind.snaps.push(JSON.stringify(universeData()));
+    if (rewind.snaps.length > REWIND_MAX) rewind.snaps.shift();
+  } catch (e) {}
+  updateRewindBtn();
+}
+function updateRewindBtn() {
+  const btn = $('an-rewind');
+  if (btn) btn.disabled = !rewind.snaps.length;
+}
+function rewindBack() {
+  if (!rewind.snaps.length) { toast('Nothing to rewind yet: let time run first'); return; }
+  const data = JSON.parse(rewind.snaps.pop());
+  const cam = { t: view.target.clone(), d: view.dist, y: view.yaw, p: view.pitch };
+  const followName = sim.follow && sim.follow.name, selName = sim.selected && sim.selected.name;
+  const wasRunning = sim.running, toast0 = toast;
+  rewind.busy = true;
+  toast = () => {};                              // (loading would announce itself)
+  try { restoreUniverse(data); } finally { toast = toast0; rewind.busy = false; }
+  view.target.copy(cam.t); view.dist = cam.d; view.yaw = cam.y; view.pitch = cam.p;
+  if (followName) { const f = sim.bodies.find(b => b.name === followName); if (f) sim.follow = f; }
+  if (selName) { const s = sim.bodies.find(b => b.name === selName); if (s) select(s); }
+  sim.running = wasRunning;
+  $('an-play').innerHTML = sim.running ? ICON_PAUSE : ICON_PLAY;
+  rewind.last = performance.now();
+  updateRewindBtn();
+  toast('\u27f2 Rewound' + (rewind.snaps.length ? ' (' + rewind.snaps.length + ' more step' + (rewind.snaps.length === 1 ? '' : 's') + ' back)' : ''));
+}
+
+/* ================================================================= graphs */
+/*
+ * A small live graph of one body: its height above what it goes round, its
+ * speed, its temperature or its mass, over the last minute of play.
+ */
+const graph = { b: null, metric: 'height', data: [], last: 0, el: null };
+const GRAPH_METRICS = {
+  height: { label: (b) => { const P = graphHost(b); return P ? gapLabel(P) : 'Height'; }, val: (b) => { const P = graphHost(b); return P ? surfaceGap(b.p, P) : null; }, fmt: (v) => fmtDist(v) },
+  speed: { label: (b) => { const P = graphHost(b); return 'Speed' + (P ? ' round ' + P.name : ''); }, val: (b) => { const P = graphHost(b); return (P ? b.v.distanceTo(P.v) : b.v.length()); }, fmt: (v) => fmtSpeed(v) },
+  temp: { label: () => 'Temperature', val: (b) => b.temp, fmt: (v) => fmtTemp(v) },
+  mass: { label: () => 'Mass', val: (b) => b.m, fmt: (v) => fmtMass(v) }
+};
+const graphHost = (b) => (b.moonOf && b.moonOf.alive && b.moonOf) || (b.domHost && b.domHost.alive && b.domHost) || dominantAt(b.p, b);
+function openGraph(b) {
+  if (!graph.el) {
+    const el = document.createElement('div');
+    el.id = 'an-graph'; el.className = 'panel';
+    el.innerHTML = '<div class="an-graph-h"><b id="gr-name"></b><select id="gr-metric">' +
+      '<option value="height">Height</option><option value="speed">Speed</option><option value="temp">Temperature</option><option value="mass">Mass</option>' +
+      '</select><button id="gr-close" aria-label="Close graph">\u2715</button></div><canvas id="gr-cv" width="640" height="280"></canvas>' +
+      '<div class="an-graph-f"><span id="gr-span"></span><span id="gr-now"></span></div>';
+    document.body.appendChild(el);
+    graph.el = el;
+    $('gr-close').addEventListener('click', () => { el.style.display = 'none'; graph.b = null; });
+    $('gr-metric').addEventListener('change', (e) => { graph.metric = e.target.value; graph.data = []; });
+  }
+  graph.b = b; graph.data = []; graph.last = 0;
+  graph.el.style.display = 'block';
+  $('gr-name').textContent = b.name;
+  $('gr-metric').value = graph.metric;
+}
+function graphTick() {
+  const b = graph.b;
+  if (!b || !graph.el || graph.el.style.display === 'none') return;
+  const now = performance.now();
+  if (now - graph.last < 250) return;
+  graph.last = now;
+  const M = GRAPH_METRICS[graph.metric];
+  if (b.alive) {
+    const v = M.val(b);
+    if (v != null && isFinite(v)) {
+      const lastT = graph.data.length ? graph.data[graph.data.length - 1][0] : -Infinity;
+      if (sim.time !== lastT || !graph.data.length) graph.data.push([sim.time, v]);
+      if (graph.data.length > 240) graph.data.shift();
+    }
+  }
+  drawGraph(b, M);
+}
+function drawGraph(b, M) {
+  const cv = $('gr-cv'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height, d = graph.data;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, H * i / 4); ctx.lineTo(W, H * i / 4); ctx.stroke(); }
+  ctx.font = '22px Calibri, Carlito, sans-serif'; ctx.fillStyle = 'rgba(220,230,245,0.75)';
+  ctx.fillText(M.label(b), 14, 30);
+  if (!b.alive) { ctx.fillStyle = '#ffb08a'; ctx.fillText(b.name + ' is gone', 14, H / 2); }
+  if (d.length < 2) { $('gr-span').textContent = d.length ? '' : (sim.running ? 'Gathering…' : 'Press \u25b6 to start time'); $('gr-now').textContent = d.length ? M.fmt(d[0][1]) : ''; return; }
+  let lo = Infinity, hi = -Infinity;
+  for (const p of d) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }
+  if (hi - lo < Math.abs(hi) * 1e-6 + 1e-30) { const m = Math.abs(hi) * 0.01 || 1; lo -= m; hi += m; }
+  const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+  const t0 = d[0][0], t1 = d[d.length - 1][0], span = Math.max(t1 - t0, 1e-12);
+  const X = (t) => 10 + (t - t0) / span * (W - 20), Y = (v) => H - 14 - (v - lo) / (hi - lo) * (H - 56);
+  ctx.beginPath();
+  d.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])));
+  ctx.strokeStyle = '#7fd0ff'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = 'rgba(220,230,245,0.6)'; ctx.font = '19px Calibri, Carlito, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(M.fmt(hi - pad), W - 12, 30); ctx.fillText(M.fmt(lo + pad), W - 12, H - 20);
+  ctx.textAlign = 'left';
+  $('gr-span').textContent = 'last ' + fmtSpan(span);
+  $('gr-now').textContent = M.fmt(d[d.length - 1][1]);
+}
+
+/* ============================================================ overlays */
+/*
+ * Spheres of influence (Settings): round each world, the reach inside which
+ * its own pull beats its star's tide, the Hill sphere. A moon must stay well
+ * inside it to stay a moon.
+ */
+const soiPool = [];
+let soiGeo = null, soiMat = null;
+function updateSOI() {
+  if (!settings.soi) { for (const l of soiPool) l.visible = false; return; }
+  if (!soiGeo) {
+    const pts = [];
+    for (let i = 0; i <= 96; i++) { const a = i / 96 * TAU; pts.push(new THREE.Vector3(Math.cos(a), Math.sin(a), 0)); }
+    soiGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    soiMat = new THREE.LineBasicMaterial({ color: 0x7fe0ff, transparent: true, opacity: 0.45, depthWrite: false });
+  }
+  let n = 0;
+  const list = sim.bodies.filter(b => b.alive && b.kind === 'body' && !TYPES[b.type].star && !TYPES[b.type].craft && !b.proto && b.domHost && b.domHost.alive && b.domHost.m > b.m)
+    .sort((a, b) => b.m - a.m).slice(0, 80);
+  for (const b of list) {
+    const H = b.domHost, d = b.p.distanceTo(H.p);
+    const rh = d * Math.cbrt(b.m / (3 * H.m));
+    const wpp = worldPerPixel(Math.max(camDist(b.p), 1e-18));
+    if (!(rh / wpp > 6) || rh < visRadius(b) * 1.2) continue;
+    let l = soiPool[n];
+    if (!l) { l = new THREE.Line(soiGeo, soiMat); l.frustumCulled = false; l.renderOrder = 5; scene.add(l); soiPool.push(l); }
+    l.visible = true;
+    l.position.copy(b.p);
+    l.quaternion.copy(camera.quaternion);          // a circle facing the eye: the sphere's outline
+    l.scale.setScalar(rh);
+    n++;
+  }
+  for (let i = n; i < soiPool.length; i++) soiPool[i].visible = false;
+}
+
+/* ============================================================= make-up */
+/*
+ * What a rocky world is made of: iron, rock, water and ice. Heavier stuff
+ * packs the same mass into less room, so more iron makes it smaller and more
+ * ice or water makes it bigger; the water fills its seas; iron darkens it and
+ * ice whitens it.
+ */
+const MAKEUP_DENSITY = { fe: 7.9, rock: 3.3, water: 1.0, ice: 0.93 };
+function makeupDefault(def) {
+  const s = def.surf;
+  if (s === 'iron') return { fe: 0.7, rock: 0.3, water: 0, ice: 0 };
+  if (s === 'ice' || s === 'comet') return { fe: 0.04, rock: 0.31, water: 0, ice: 0.65 };
+  if (s === 'ocean' || s === 'hycean') return { fe: 0.2, rock: 0.45, water: 0.35, ice: 0 };
+  if (s === 'terran' || s === 'earth' || s === 'eyeball') return { fe: 0.32, rock: 0.43, water: 0.25, ice: 0 };
+  return { fe: 0.3, rock: 0.7, water: 0, ice: 0 };
+}
+const hasMakeup = (b) => { const def = TYPES[b.type]; return b.kind === 'body' && !def.star && !def.craft && !GASSY_SURF.has(def.surf) && def.surf !== 'star' && !def.lumpy && !def.ellipsoid; };
+const makeupDensity = (f) => 1 / (f.fe / MAKEUP_DENSITY.fe + f.rock / MAKEUP_DENSITY.rock + f.water / MAKEUP_DENSITY.water + f.ice / MAKEUP_DENSITY.ice);
+function makeupHTML(b) {
+  if (!hasMakeup(b)) return '';
+  const f = b.makeup || makeupDefault(TYPES[b.type]);
+  const row = (k, name) => '<div class="an-field"><label>' + name + ' <b id="is-mk-' + k + '-v">' + Math.round(f[k] * 100) + '%</b></label>' +
+    '<input type="range" id="is-mk-' + k + '" min="0" max="100" step="1" value="' + Math.round(f[k] * 100) + '"></div>';
+  return '<div class="an-sub">Make-up</div>' + row('fe', 'Iron') + row('rock', 'Rock') + row('water', 'Water') + row('ice', 'Ice') +
+    '<p class="an-note">What it is made of. Iron is heavy, so more of it packs the same mass smaller; water and ice are light, so they swell it. The water fills its seas.</p>';
+}
+function applyMakeup(b, f, setSea) {
+  const def = TYPES[b.type];
+  b.makeup = f;
+  const rho = makeupDensity(f), rho0 = makeupDensity(makeupDefault(def));
+  const nat = trueRadius(b.type, b.m);
+  b.r = nat * Math.cbrt(rho0 / rho);
+  b.rFactor = b.r / nat;
+  if (setSea && canHoldWater(b)) setWater(b, clamp(f.water / 0.4, 0, 1));
+  const p = b.parts;
+  if (p && p.surf && p.surf.material && p.surf.material.color && b.baseColor) {
+    const c = b.baseColor.clone();
+    c.lerp(_mkIron, clamp((f.fe - 0.3) / 0.7, 0, 1) * 0.6);
+    c.lerp(_mkIce, f.ice * 0.7);
+    p.surf.material.color.copy(c);
+  }
+  scaleVisual(b);
+}
+const _mkIron = new THREE.Color(0.62, 0.5, 0.44), _mkIce = new THREE.Color(0.93, 0.97, 1.05);
+function bindMakeup(b) {
+  if (!hasMakeup(b) || !$('is-mk-fe')) return;
+  const keys = ['fe', 'rock', 'water', 'ice'];
+  const read = () => {
+    const raw = keys.map(k => +$('is-mk-' + k).value);
+    const t = raw.reduce((a, v) => a + v, 0) || 1;
+    const f = {}; keys.forEach((k, i) => f[k] = raw[i] / t);
+    return f;
+  };
+  for (const k of keys) $('is-mk-' + k).addEventListener('input', () => {
+    const f = read();
+    keys.forEach(kk => { const v = $('is-mk-' + kk + '-v'); if (v) v.textContent = Math.round(f[kk] * 100) + '%'; });
+    applyMakeup(b, f, true);
+    const sl = $('is-wat'); if (sl) { sl.value = Math.round((b.water || 0) * 100); const sv = $('is-wat-v'); if (sv && typeof waterLabel === 'function') sv.textContent = waterLabel(b); }
+    updateInspectorStats();
+  });
 }
 
 /* ============================================================== persistence */
@@ -24161,7 +24524,7 @@ function universeData() {
               ax: b.galAxis ? b.galAxis.toArray() : null }
           : null,
         st: b.stripped, m0: b.m0, sc: b.scars, sn: b.scarCount, sy: b.shy === true ? 1 : (b.shy || 0), lk: b.look || 1, ai: b.air,
-        bd: b.bands || null, tf: b.terra, tfo: b.terraOn, wa: b.water, pr: b.proto ? (b.protoIce ? 2 : 1) : 0, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, mo: b.moonOf && b.moonOf.alive ? sim.bodies.indexOf(b.moonOf) : undefined, rs: b.resurfaced ? 1 : 0,
+        bd: b.bands || null, tf: b.terra, tfo: b.terraOn, wa: b.water, pr: b.proto ? (b.protoIce ? 2 : 1) : 0, lp: b.lifePeak || 0, lh: b.lifeHit, ex: b.extinct ? 1 : 0, mo: b.moonOf && b.moonOf.alive ? sim.bodies.indexOf(b.moonOf) : undefined, mk: b.makeup || undefined, rs: b.resurfaced ? 1 : 0,
         cl: b.kind === 'gas' ? { age: b.clumpAge, life: b.clumpLife, t: b.temp } : null,
         // A protoplanetary disc is saved with its star, not on its own.
         dc: b.disc && b.disc.alive
@@ -24306,6 +24669,7 @@ function restoreUniverse(data) {
       noDisc: true
     });
     madeFrom.set(s, b);
+    if (s.mk) { const r0 = b.r, w0 = b.water; applyMakeup(b, s.mk, false); b.r = r0; b.water = w0; scaleVisual(b); }
     if (s.sc && s.sc.length) { b.scars = s.sc; b.scarCount = s.sn || s.sc.length; buildScars(b); }
     // how much life it had and has lost, so an extinction still recovers after loading
     if (s.pr) { b.proto = true; b.protoIce = s.pr === 2; }
@@ -25100,6 +25464,7 @@ async function boot() {
   bindTypedValues();
 
   $('an-play').addEventListener('click', togglePlay);
+  $('an-rewind').addEventListener('click', rewindBack);
   $('an-slower').addEventListener('click', () => changeRate(-1));
   $('an-faster').addEventListener('click', () => changeRate(1));
   bindRateInput();
