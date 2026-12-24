@@ -9285,6 +9285,35 @@ function atmoOf(b) {
   // (vis: how plainly the halo shows, for a world whose air is only a faint haze or a thick fog)
   return def.atmo ? { on: true, col: def.atmo, thick: def.atmoThick != null ? def.atmoThick : 1, mix: defaultMix(b.type), vis: def.atmoVis || 1 } : null;
 }
+/* ---- where the air ends
+ * An atmosphere thins with height by a factor of e every scale height,
+ * H = R T / (mu g): warmer air, lighter gas and weaker gravity all stretch it.
+ * Its edge is taken where the pressure has fallen to AIR_EDGE (atmospheres),
+ * which puts the Earth's at 100 km, the Karman line; Mars's comes out near
+ * 80 km and Venus's near 270, as measured. Things under BURN_UP_R across burn
+ * up once they fall below three quarters of the way down (75 km on Earth).
+ * Heights are from the surface as drawn, like an orbit's height (see surfaceGap).
+ */
+const AIR_EDGE = 4.06e-6;          // atm: the Earth's pressure at 100 km, at its temperature in the game
+const BURN_FRACTION = 0.75;        // of the way from the surface to the edge: 75 km on the Earth
+// the gas each element stands for in a sky's mix (N is nitrogen, C carbon dioxide...), g/mol
+const AIR_MU = { H: 2, He: 4, C: 44, N: 28, O: 32, Ar: 40, Ne: 20, S: 64, Na: 23, K: 39, Si: 60, Cl: 71, F: 38, Fe: 56, Kr: 84, Xe: 131, Br: 160, I: 254, Hg: 201, Rn: 222, P: 31 };
+function airMu(mix) {
+  let t = 0, m = 0;
+  for (const k in mix) { t += mix[k]; m += mix[k] * (AIR_MU[k] || 30); }
+  return t > 0 ? m / t : 29;
+}
+/** How far above the surface its air reaches, in Gm (0 with no air to speak of). */
+function airTop(b) {
+  const A = atmoOf(b);
+  if (!A || !(A.thick > AIR_EDGE) || !(b.m > 0) || !(b.r > 0)) return 0;
+  const R = b.r * 1e9, M = b.m * KG_PER_ME;                  // its real radius (m) and mass (kg)
+  const g = 6.674e-11 * M / (R * R);
+  const T = clamp(b.temp || 250, 30, 5000);
+  const H = 8.314 * T / (airMu(A.mix || {}) / 1000 * g);     // metres
+  return H * Math.log(A.thick / AIR_EDGE) * 1e-9;
+}
+
 /** How tall the glowing shell stands, as a share of the usual. */
 const atmoHeight = (A) => clamp(1 + 0.35 * Math.log10(A.thick), 0.35, 1.8) * (0.5 + 0.5 * (A.vis || 1));
 /** How strongly it glows, as a share of the usual. */
@@ -15859,11 +15888,18 @@ function scaleVisual(b) {
   if (p.surf) p.surf.scale.setScalar(b.kind === 'bh' && p.disk ? r * HOLE_SHADOW : r);
   if (p.sea) p.sea.scale.setScalar(r * seaRadius(b));
   if (p.storm) p.storm.scale.setScalar(r * 1.003);       // just above the clouds
+  const air = airTop(b);
+  // (the air's height is from the sea where there is one, which stands a little over the mean ground)
+  const r0 = p.sea ? r * Math.max(1, seaRadius(b)) : r;
+  /* Drawn, the mountains stand many times taller than life (or they would not
+     show at all), so the drawn sky and clouds must clear them: the glowing
+     shell goes to the air's real edge, or just over the highest drawn peak if
+     that is higher. Where things burn up (updateEntry) is the real edge. */
   if (p.cloud) shellScale(p.cloud, b, r * (1.018 + lift));
   // (a deep, plainly visible shell of air: a thin one read as a faint outline, not as sky)
   if (p.atmo) {
-    // (a thin bright shell, as air really is seen from orbit: a few per cent of the radius)
-    const k = 1 + 0.06 * (atmoOf(b) ? atmoHeight(atmoOf(b)) : 1) + lift;
+    // (to the air's real edge: see airTop. A thin bright line, as air really is seen from orbit)
+    const k = air > 0 ? Math.max(r0 + air, r * (1 + lift) * 1.004, r * 1.004) / r : 1 + 0.06 * (atmoOf(b) ? atmoHeight(atmoOf(b)) : 1) + lift;
     shellScale(p.atmo, b, r * k);
     if (p.atmo.material.uniforms && p.atmo.material.uniforms.uInner) p.atmo.material.uniforms.uInner.value = 1 / k;
   }
@@ -15872,7 +15908,7 @@ function scaleVisual(b) {
   if (p.corona) p.corona.scale.setScalar(r * 1.055);
   if (p.terraSkin) shellScale(p.terraSkin, b, r * 1.004);
   if (p.terraCloud) shellScale(p.terraCloud, b, r * (1.024 + lift));
-  if (p.terraAtmo) shellScale(p.terraAtmo, b, r * (1.09 + lift));
+  if (p.terraAtmo) shellScale(p.terraAtmo, b, air > 0 ? Math.max(r0 + air, r * (1 + lift) * 1.004, r * 1.004) : r * (1.09 + lift));
   if (p.ring && b.ringSpec) p.ring.scale.setScalar(r * b.ringSpec.outer);
   if (p.disk) p.disk.scale.setScalar(r * 7);
   if (p.photon) p.photon.scale.setScalar(r * 5.6 * (p.disk ? HOLE_SHADOW : 1));
@@ -18642,7 +18678,7 @@ function trailPuffs(at, vel, n, jitter, size, life) {
   }
   if (n > 0) parts.dirty = true;
 }
-const BURN_UP_R = 5e-8;            // Gm: things under 100 m across burn up completely
+const BURN_UP_R = 5e-8;            // Gm: things under 100 m across burn up completely (see AIR_EDGE)
 let entryToast = 0;
 function updateEntry(fxDt) {
   if (!(fxDt > 0)) return;
@@ -18650,11 +18686,15 @@ function updateEntry(fxDt) {
   let gone = null;
   for (const H of bs) {
     if (!H.alive || H.kind !== 'body' || TYPES[H.type].star || !H.parts || !H.parts.atmo || !H.parts.atmo.visible) continue;
-    const Rg = visRadius(H), top = H.parts.atmo.scale.x;
-    if (!(top > Rg)) continue;
+    const air = airTop(H);
+    if (!(air > 0)) continue;
+    const Rmax = hitBound(H) + air;
     for (const s of bs) {
       if (s === H || !s.alive || s.kind !== 'body' || s.sink || TYPES[s.type].star || !(s.m < H.m * 0.01)) continue;
       const d = s.p.distanceTo(H.p);
+      if (d > Rmax) continue;
+      // (from the surface under it: the ground, or the sea)
+      const Rg = surfaceR(H, _sgD.subVectors(s.p, H.p)), top = Rg + air, burn = Rg + air * BURN_FRACTION;
       if (d > top || d < Rg) continue;
       const vrel = s.v.clone().sub(H.v);
       if (vrel.lengthSq() <= 0) continue;
@@ -18666,7 +18706,7 @@ function updateEntry(fxDt) {
       trailPuffs(s.p, H.v.clone().addScaledVector(vrel, 0.04), Math.ceil(fxDt * 150), size * 0.25, size, life);
       s.glowPulse = 1;
       if (s.r < BURN_UP_R) {
-        if (depth > 0.5) (gone || (gone = [])).push([s, H]);
+        if (d < burn) (gone || (gone = [])).push([s, H]);       // 75 km on the Earth
       } else {
         s.m *= Math.max(0.5, 1 - 0.02 * fxDt);               // ablating as it falls
       }
@@ -18675,7 +18715,7 @@ function updateEntry(fxDt) {
   if (gone) {
     for (const [s, H] of gone) {
       if (!s.alive) continue;
-      fx.flash(s.p, visRadius(s) * 8 + (H.parts.atmo.scale.x - visRadius(H)) * 0.05, [255, 170, 90], 0.5);
+      fx.flash(s.p, visRadius(s) * 8 + airTop(H) * 0.05, [255, 170, 90], 0.5);
       if (performance.now() - entryToast > 4000) { entryToast = performance.now(); toast(s.name + ' burned up in ' + H.name + '’s atmosphere'); }
       removeBody(s);
     }
@@ -18881,6 +18921,9 @@ function updateVisuals(realDt, simDt) {
         u.uColor.value.setRGB(A.col[0] / 255, A.col[1] / 255, A.col[2] / 255)
           .lerp(_tmpC.setRGB(hc[0] / 255, hc[1] / 255, hc[2] / 255), clamp(h * 1.3, 0, 1));
         u.uStrength.value = 1.15 * air * atmoGlow(A);
+        // a thin shell (air at its real height: see airTop) glows brighter, or its edge would hardly show
+        const thin = 1 - u.uInner.value;
+        if (thin > 0 && thin < 0.05) u.uStrength.value *= clamp(Math.sqrt(0.05 / thin), 1, 2.6);
         // (dimmed over a magma ocean: a bright halo would bleach the melt under it to beige)
         u.uGlow.value = h * 1.4 * Math.max(air, 0.25) * (1 - 0.8 * smoothstep(clamp((h - 0.3) / 0.3, 0, 1)));
         u.uStrength.value *= 1 - 0.7 * smoothstep(clamp((h - 0.3) / 0.3, 0, 1));
@@ -19207,12 +19250,21 @@ function moonHeld(b) {
 /**
  * How far a point is from the surface of what it goes round, rather than from
  * its centre: an orbit is told by its height (the ISS flies 400 km up, not
- * 6,770 km from the middle of the Earth). The surface is the one you see.
+ * 6,770 km from the middle of the Earth). The surface is the one you see,
+ * from sea level, as an altitude is.
  * A galaxy has no surface, so for one it is the distance to its centre.
  */
 function surfaceGap(pos, P) {
   const d = pos.distanceTo(P.p);
-  return P.kind === 'gal' ? d : Math.max(0, d - visRadius(P));
+  return P.kind === 'gal' ? d : Math.max(0, d - surfaceR(P, _sgD.subVectors(pos, P.p)));
+}
+const _sgD = new THREE.Vector3();
+/** How far the surface stands from the centre: sea level (or the mean ground on a world with no sea).
+    Heights are from sea level, as an altitude is, and the air lies in layers round it, not round each
+    mountain; running into a mountain is the collision's business. */
+function surfaceR(P) {
+  const r = visRadius(P);
+  return P.kind === 'body' && !TYPES[P.type].star && P.parts && P.parts.sea ? r * Math.max(1, seaRadius(P)) : r;
 }
 const gapLabel = (P) => P.kind === 'gal' ? 'Distance to ' + P.name : 'Height above ' + P.name;
 
@@ -19483,7 +19535,12 @@ function circularVelocity(primary, pos) {
     tang.normalize().multiplyScalar(speed * (primary.galSpin || 1));
     return tang.add(primary.v);
   }
-  const speed = Math.sqrt(G * settings.gravity * primary.m / d);
+  /* The pull is softened over a short distance (see computeAccel), so close in
+     it is a little weaker than the bare inverse square: the speed is matched
+     to the pull actually felt, or a low orbit is thrown wide (a satellite put
+     80 km up swung out to 700 km). */
+  const soft = 0.35 * (primary.r || 0);
+  const speed = Math.sqrt(G * settings.gravity * primary.m * d * d / Math.pow(d * d + soft * soft, 1.5));
   let tang = new THREE.Vector3(0, 1, 0).cross(rel);
   if (tang.lengthSq() < 1e-12) tang = new THREE.Vector3(1, 0, 0).cross(rel);
   tang.normalize().multiplyScalar(speed);
@@ -19760,7 +19817,7 @@ function updateHolo() {
   // the line out to it
   const a = holo.link.geometry.attributes.position;
   // (from its surface, which is what the height is measured from)
-  const s0 = P.kind === 'gal' || d <= 0 ? 0 : Math.min(visRadius(P), d) / d;
+  const s0 = P.kind === 'gal' || d <= 0 ? 0 : Math.min(surfaceR(P, rel), d) / d;
   a.setXYZ(0, P.p.x + rel.x * s0, P.p.y + rel.y * s0, P.p.z + rel.z * s0); a.setXYZ(1, pos.x, pos.y, pos.z); a.needsUpdate = true;
   holo.link.geometry.computeBoundingSphere();
   holo.link.material.dashSize = holo.link.material.gapSize = 6 * wpp;
