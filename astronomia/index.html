@@ -19204,6 +19204,18 @@ function moonHeld(b) {
   return H;
 }
 
+/**
+ * How far a point is from the surface of what it goes round, rather than from
+ * its centre: an orbit is told by its height (the ISS flies 400 km up, not
+ * 6,770 km from the middle of the Earth). The surface is the one you see.
+ * A galaxy has no surface, so for one it is the distance to its centre.
+ */
+function surfaceGap(pos, P) {
+  const d = pos.distanceTo(P.p);
+  return P.kind === 'gal' ? d : Math.max(0, d - visRadius(P));
+}
+const gapLabel = (P) => P.kind === 'gal' ? 'Distance to ' + P.name : 'Height above ' + P.name;
+
 /** The body whose gravity dominates at a point — used for auto-orbit. */
 function dominantAt(pos, exclude) {
   let best = null, bestPull = 0;
@@ -19747,7 +19759,9 @@ function updateHolo() {
   const rel = _hoP.copy(pos).sub(P.p), d = rel.length();
   // the line out to it
   const a = holo.link.geometry.attributes.position;
-  a.setXYZ(0, P.p.x, P.p.y, P.p.z); a.setXYZ(1, pos.x, pos.y, pos.z); a.needsUpdate = true;
+  // (from its surface, which is what the height is measured from)
+  const s0 = P.kind === 'gal' || d <= 0 ? 0 : Math.min(visRadius(P), d) / d;
+  a.setXYZ(0, P.p.x + rel.x * s0, P.p.y + rel.y * s0, P.p.z + rel.z * s0); a.setXYZ(1, pos.x, pos.y, pos.z); a.needsUpdate = true;
   holo.link.geometry.computeBoundingSphere();
   holo.link.material.dashSize = holo.link.material.gapSize = 6 * wpp;
   holo.link.computeLineDistances();
@@ -19768,7 +19782,7 @@ function updateHolo() {
   // how far, and how long the orbit takes
   const mu = G * settings.gravity * (pullMass(P, d) + def.mass);
   const T = TAU * Math.sqrt(d * d * d / Math.max(mu, 1e-30));
-  $('an-holo-d').textContent = fmtDist(d) + ' from ' + P.name;
+  $('an-holo-d').textContent = P.kind === 'gal' ? fmtDist(d) + ' from ' + P.name : fmtDist(surfaceGap(pos, P)) + ' above ' + P.name;
   $('an-holo-o').textContent = 'orbit ' + (T >= 365.25 ? prec(T / 365.25, 3) + (T < 365.25 * 1.0005 ? ' year' : ' years') : fmtSpan(T));
   const tx = sx + 16, ty = sy + 22;
   $('an-holo-d').setAttribute('x', tx); $('an-holo-d').setAttribute('y', ty);
@@ -21359,8 +21373,8 @@ function updateInspectorStats() {
     inspRefs.mval.textContent = fmtMass(b.m);
     const gp = dominantAt(b.p, b);
     if (gp && gp.m > b.m * 3) {
-      inspRefs.orbL.textContent = 'Distance to ' + gp.name;
-      inspRefs.orb.textContent = fmtDist(b.p.distanceTo(gp.p));
+      inspRefs.orbL.textContent = gapLabel(gp);
+      inspRefs.orb.textContent = fmtDist(surfaceGap(b.p, gp));
     } else {
       inspRefs.orbL.textContent = 'Orbiting';
       inspRefs.orb.textContent = '—';
@@ -21439,10 +21453,11 @@ function updateInspectorStats() {
       ? clamp(b.age / life * 100, 0, 100).toFixed(1) + '%' : '—';
   }
 
-  const prim = dominantAt(b.p, b);
+  // what it really goes round (the Moon goes round the Earth, though the Sun pulls it harder: see assignOrbitHosts)
+  const prim = (b.moonOf && b.moonOf.alive && b.moonOf) || (b.domHost && b.domHost.alive && b.domHost) || dominantAt(b.p, b);
   if (prim && prim.m > b.m * 3) {
-    inspRefs.orbL.textContent = 'Distance to ' + prim.name;
-    inspRefs.orb.textContent = fmtDist(b.p.distanceTo(prim.p));
+    inspRefs.orbL.textContent = gapLabel(prim);
+    inspRefs.orb.textContent = fmtDist(surfaceGap(b.p, prim));
   } else {
     inspRefs.orbL.textContent = 'Orbiting';
     inspRefs.orb.textContent = '—';
