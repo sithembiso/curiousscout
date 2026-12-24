@@ -2335,7 +2335,7 @@ const SURFACE = {
 
       /* High ground: blue-grey rock, with snow lying on it only away from
          the tropics (the Rockies are white in Canada, brown in Colorado; the
-         snowy summits themselves are the mountains built on top, see MOUNTAINS). */
+         snowiest summits are where its map stands highest). */
       if (high > 0) c = mix(c, [130, 136, 180], Math.min(high * 1.2, 0.85));   // periwinkle: blue-grey rock, as mountains look from orbit
       if (e > 0.78) c = mix(c, [236, 240, 246], clamp((e - 0.78) * 6, 0, 1) * smoothstep(clamp((deg - 38) / 22, 0, 1)));
       // the ice sheets: Greenland's is white right to its coasts
@@ -10597,165 +10597,8 @@ function reliefOf(type) {
 /** Roughly how far the tallest peak stands above the mean radius. */
 const reliefTop = (type) => reliefOf(type) * 0.40;
 
-/* ------------------------------------------------------------ Earth's mountains */
 /*
- * The Earth's great mountains, each built as its own finely-made piece of
- * ground on the real map, on top of the ranges the map already raises. Mount
- * Everest is the shape the player drew: a long ridge running east-west, a big
- * summit a little east of the middle, a lower rocky peak to the west across a
- * saddle and a small one to the east, snow over the summit and the east tip.
- * The rest are made the same way: pointed peaks around a main summit, joined
- * by a ridge that runs the way their range does, or for a volcano a single
- * cone with a crater in the top. Each stands to its real height next to
- * Everest's (8,849 m), drawn about 34 times taller than life like all of the
- * Earth's relief, or none of them would show at all. Snow lies above a snow
- * line that is high in the tropics and low near the poles.
- */
-// name, latitude, longitude, height (m), kind, the way its ridge runs (degrees from east)
-const MOUNTAINS = [
-  ['Mount Everest', 27.988, 86.925, 8849, 'everest', 0],
-  ['K2', 35.881, 76.513, 8611, 'range', 120],
-  ['Kangchenjunga', 27.703, 88.147, 8586, 'range', 75],
-  ['Annapurna', 28.596, 83.820, 8091, 'range', 10],
-  ['Nanga Parbat', 35.237, 74.589, 8126, 'range', 150],
-  ['Aconcagua', -32.653, -70.011, 6961, 'range', 95],
-  ['Ojos del Salado', -27.109, -68.541, 6893, 'volcano', 0],
-  ['Huascarán', -9.122, -77.604, 6768, 'range', 105],
-  ['Chimborazo', -1.469, -78.817, 6263, 'volcano', 0],
-  ['Illimani', -16.643, -67.791, 6438, 'range', 80],
-  ['Denali', 63.069, -151.007, 6190, 'range', 30],
-  ['Mount Elbert', 39.118, -106.445, 4401, 'range', 95],
-  ['Mount Whitney', 36.579, -118.292, 4421, 'range', 110],
-  ['Mount Rainier', 46.853, -121.760, 4392, 'volcano', 0],
-  ['Kilimanjaro', -3.066, 37.356, 5895, 'volcano', 0],
-  ['Ras Dashen', 13.236, 38.373, 4550, 'range', 20],
-  ['Mont Blanc', 45.833, 6.865, 4806, 'range', 35],
-  ['Matterhorn', 45.976, 7.658, 4478, 'range', 20],
-  ['Mount Elbrus', 43.355, 42.439, 5642, 'volcano', 0],
-  ['Mount Fuji', 35.361, 138.728, 3776, 'volcano', 0],
-  ['Vinson Massif', -78.525, -85.617, 4892, 'range', 150]
-];
-// Everest's ridge, west (-1) to east (+1), as a share of the summit's height
-const EVEREST_PROFILE = [[-1, 0], [-0.92, 0.15], [-0.82, 0.22], [-0.65, 0.37], [-0.53, 0.53], [-0.45, 0.45],
-  [-0.38, 0.36], [-0.31, 0.25], [-0.2, 0.33], [-0.1, 0.48], [0.0, 0.66], [0.06, 0.88], [0.12, 1.0], [0.18, 0.93],
-  [0.26, 0.8], [0.36, 0.62], [0.41, 0.5], [0.48, 0.36], [0.56, 0.29], [0.66, 0.34], [0.76, 0.45], [0.82, 0.27],
-  [0.89, 0.15], [1, 0]];
-// and its peaks: [along the ridge, across it, height, reach], all in the ridge's own units
-const EVEREST_PEAKS = [[-0.53, 0.0, 0.53, 0.42], [0.12, 0.0, 1.0, 0.62], [0.32, -0.05, 0.78, 0.38],
-  [-0.15, 0.06, 0.40, 0.32], [0.76, 0.02, 0.45, 0.30], [0.02, 0.28, 0.52, 0.34], [0.2, -0.3, 0.56, 0.34]];
-function everestProfile(x) {
-  const P = EVEREST_PROFILE;
-  if (x <= -1 || x >= 1) return 0;
-  let i = 0;
-  while (i < P.length - 2 && P[i + 1][0] < x) i++;
-  const [x0, y0] = P[i], [x1, y1] = P[i + 1];
-  const t = smoothstep(clamp((x - x0) / (x1 - x0), 0, 1));
-  return lerp(y0, y1, t);
-}
-/** A mountain's peaks, made up from its name: the main summit and a few lower ones round it. */
-function mountainPeaks(M) {
-  if (M[4] === 'everest') return EVEREST_PEAKS;
-  const rng = mulberry32(hashStr(M[0]));
-  const peaks = [[0, 0, 1, 0.62]];
-  const n = 3 + ((rng() * 4) | 0);
-  for (let k = 0; k < n; k++) {
-    const x = (rng() * 2 - 1) * 0.72, y = (rng() * 2 - 1) * 0.3;
-    peaks.push([x, y, (0.35 + rng() * 0.4) * (1 - Math.abs(x) * 0.35), 0.24 + rng() * 0.16]);
-  }
-  return peaks;
-}
-/** The ground colour where a mountain stands, read off the Earth's own painted map, so its foothills match it. */
-function groundColourAt(b, u, v) {
-  const img = b.parts && b.parts.surf && b.parts.surf.material.map && b.parts.surf.material.map.image;
-  if (!img || !img.getContext) return [0.55, 0.5, 0.38];
-  const x = clamp(Math.floor(u * img.width), 0, img.width - 1), y = clamp(Math.floor(v * img.height), 0, img.height - 1);
-  const d = img.getContext('2d').getImageData(x, y, 1, 1).data;
-  return [Math.pow(d[0] / 255, 2.2), Math.pow(d[1] / 255, 2.2), Math.pow(d[2] / 255, 2.2)];   // the map is sRGB; vertex colours are linear
-}
-function buildMountain(b, M) {
-  const [name, lat, lon, metres, kind, runs] = M;
-  const u = (lon + 180) / 360, v = (90 - lat) / 180;
-  const ph = u * TAU, th = v * Math.PI;
-  // three.js lays a sphere out as x = -cos(phi)sin(theta), y = cos(theta), z = sin(phi)sin(theta)
-  const n = new THREE.Vector3(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th));
-  const east = new THREE.Vector3(Math.sin(ph), 0, Math.cos(ph)).normalize();
-  const north = new THREE.Vector3().crossVectors(n, east).normalize();
-  // the ridge's own axes: along it and across it
-  const ra = runs * Math.PI / 180;
-  const along = east.clone().multiplyScalar(Math.cos(ra)).addScaledVector(north, Math.sin(ra));
-  const acrossV = east.clone().multiplyScalar(-Math.sin(ra)).addScaledVector(north, Math.cos(ra));
-  // summit height over the ground around it, in Earth radii: Everest's, scaled by its real height
-  const H = reliefOf(b.type) * 0.32 * metres / 8849;
-  const A = H * 1.25 * (kind === 'volcano' ? 1.15 : 1);      // half its width, as an angle
-  const N = kind === 'everest' ? 140 : 72;
-  const noise = fbm3(hashStr(name) % 100000, 9, 4);
-  const peaks = mountainPeaks(M);
-  // where the snow starts, in metres: high in the tropics, low towards the poles
-  const snowM = Math.max(900, 5600 - 75 * Math.abs(lat));
-  const pos = [], col = [], idx = [], hs = [];
-  const d = new THREE.Vector3();
-  const ROCK = kind === 'volcano' ? [0.24, 0.21, 0.20] : [0.40, 0.41, 0.44];     // a volcano is dark lava rock and ash
-  const ROCK2 = kind === 'volcano' ? [0.16, 0.14, 0.14] : [0.30, 0.29, 0.30];
-  const SNOW = [2.1, 2.15, 2.25];          // (over 1: snow is the brightest thing in sunlight)
-  const GROUND = kind === 'everest' ? [0.62, 0.58, 0.42] : groundColourAt(b, u, v);
-  for (let j = 0; j <= N; j++) {
-    for (let i = 0; i <= N; i++) {
-      const x = i / N * 2 - 1, y = j / N * 2 - 1;
-      let P;
-      if (kind === 'volcano') {
-        // one cone, its sides curving up steeper towards the top, and a crater in it
-        const rr = Math.hypot(x, y * 1.08);
-        P = rr < 1 ? Math.pow(1 - rr, 1.6) : 0;
-        if (rr < 0.12) P -= (0.12 - rr) * 0.9;
-      } else {
-        /* A massif of real peaks, each rising to a point on every side,
-           joined by a lower ridge along the way its range runs. */
-        let pk = 0;
-        for (const [px, py, phk, pr] of peaks) {
-          const dd = Math.hypot(x - px, (y - py) * 1.15);
-          if (dd < pr) pk = Math.max(pk, phk * Math.pow(1 - dd / pr, 1.25));
-        }
-        const ridge = kind === 'everest' ? everestProfile(x) : 0.62 * Math.pow(Math.max(0, 1 - Math.abs(x)), 1.1);
-        P = Math.max(pk, ridge * 0.55 * Math.exp(-Math.pow(y / 0.3, 2)));
-      }
-      d.copy(n).addScaledVector(along, x * A).addScaledVector(acrossV, y * A).normalize();
-      // jagged: gullies and buttresses cut into the faces, only up high (low down they came out as dark slivers)
-      const rough = ((noise(x * 7, y * 7, 3.1) - 0.5) * (kind === 'volcano' ? 0.1 : 0.22) + (noise(x * 19, y * 19, 8.7) - 0.5) * 0.1)
-        * Math.sqrt(Math.max(P, 0)) * smoothstep(clamp((P - 0.18) / 0.3, 0, 1));
-      const h = Math.max(0, P + rough);
-      hs.push(h);
-      const g = surfRadiusAt(b, d);
-      // one smooth slope from just under the ground up to the summit: no step at its foot
-      const r = g + (h * 1.12 - 0.12) * H;
-      pos.push(d.x * r, d.y * r, d.z * r);
-      // snow: on Everest as drawn (over the summit and the east tip); elsewhere above the snow line
-      const snowLine = kind === 'everest' ? (x > 0.6 ? 0.35 : 0.58) : snowM / metres;
-      const snow = smoothstep(clamp((h - snowLine) / 0.06, 0, 1));
-      const rk = noise(x * 30, y * 30, 5.5);
-      // its foothills take on the colour of the land they rise out of, so they meet it with no seam
-      const foot = 1 - smoothstep(clamp((h - 0.12) / 0.1, 0, 1));
-      const c = [0, 1, 2].map(k => lerp(lerp(lerp(ROCK2[k], ROCK[k], rk), GROUND[k], foot), SNOW[k], snow));
-      col.push(c[0], c[1], c[2]);
-    }
-  }
-  // only where it stands up out of the ground: a flat skirt round it would flicker against the land
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const a = j * (N + 1) + i, bb = a + 1, c = a + N + 1, dd = c + 1;
-    if (Math.max(hs[a], hs[bb], hs[c], hs[dd]) < 0.115) continue;
-    idx.push(a, bb, c, bb, dd, c);    // wound to face outward (along, then across: anticlockwise from above)
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }));
-  mesh.name = name;
-  b.parts.surf.add(mesh);                       // turns with the Earth
-  return mesh;
-}
-/*
- * The Earth's ground, given the same treatment as its mountains: a bump map
+ * The Earth's ground: a bump map
  * so that sunlight picks out every range and hill and the grain of the land,
  * and its forests drawn as forests, a dark mottled canopy, rather than a flat
  * green wash. Read off the painted map itself (what is green is forest, what
@@ -10870,19 +10713,18 @@ function updateBorders(b, tiny) {
   if (p.borders) p.borders.visible = want;
 }
 
-/** Kept on the Earth's ground (rebuilt if the ground is, one a frame so nothing stalls), gone once a magma ocean has melted them. */
+/** The Earth's ground, lit and textured from its own map (see enhanceEarth).
+    Its mountains are the ones its map raises (separately built peaks that once
+    stood on top of them are gone; any left from before are taken away). */
 function updateMountains(b, tiny) {
   const p = b.parts;
   if (b.type !== 'sol_earth' || !p || !p.surf || b.surfKey || reliefOf(b.type) <= 1e-6) return;
   const gone = b.resurfaced || b.magmaOcean;
   if (!tiny && !gone) enhanceEarth(b);
-  if (p.peaks && p.peaks.some(m => m && m.parent !== p.surf)) {
+  if (p.peaks) {
     for (const m of p.peaks) if (m) { m.parent && m.parent.remove(m); m.geometry.dispose(); m.material.dispose(); }
     p.peaks = null;
   }
-  if (!p.peaks) p.peaks = [];
-  if (!gone && !tiny && p.peaks.length < MOUNTAINS.length) p.peaks.push(buildMountain(b, MOUNTAINS[p.peaks.length]));
-  for (const m of p.peaks) m.visible = !gone && !tiny;
 }
 
 /**
