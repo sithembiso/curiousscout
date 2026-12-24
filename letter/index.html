@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>A Letter from CuriousScout</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { height: 100%; background: #07060f; }
+
+    body {
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #e9e9ff;
+      background:
+        radial-gradient(circle at 50% -10%, #2a1f5e 0%, #120e2e 50%, #07060f 100%) no-repeat;
+      background-color: #07060f;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 16px 40px;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* Synthwave glowing grid, as on the landing page */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(130,120,255,0.10) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(130,120,255,0.10) 1px, transparent 1px);
+      background-size: 42px 42px;
+      -webkit-mask-image: radial-gradient(circle at 50% 28%, #000 25%, transparent 78%);
+      mask-image: radial-gradient(circle at 50% 28%, #000 25%, transparent 78%);
+    }
+
+    .back {
+      position: relative;
+      z-index: 1;
+      align-self: center;
+      width: 100%;
+      max-width: 680px;
+      margin-bottom: 22px;
+      font-family: "Press Start 2P", monospace;
+      font-size: 9px;
+      letter-spacing: 1px;
+      color: #8be0ff;
+      text-decoration: none;
+      text-shadow: 0 0 8px rgba(77,150,255,0.6);
+    }
+
+    .back:hover, .back:focus-visible { color: #fff; outline: none; }
+
+    .letter {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 680px;
+      padding: 34px 30px 30px;
+      background: rgba(22, 18, 48, 0.72);
+      border: 2px solid color-mix(in srgb, #ff4d6d 50%, transparent);
+      border-radius: 16px;
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.04), 0 8px 26px rgba(0,0,0,0.55);
+      overflow: hidden;
+    }
+
+    .letter::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: #ff4d6d;
+      box-shadow: 0 0 14px #ff4d6d;
+    }
+
+    .stamp {
+      font-family: "Press Start 2P", monospace;
+      font-size: clamp(0.9rem, 4.2vw, 1.35rem);
+      line-height: 1.5;
+      color: #ff4d6d;
+      text-shadow: 0 0 14px rgba(255,77,109,0.7);
+      margin-bottom: 26px;
+    }
+
+    .letter p {
+      font-size: 1.05rem;
+      line-height: 1.75;
+      color: #d4d2f0;
+      margin-bottom: 18px;
+    }
+
+    .letter .greeting {
+      font-family: "Orbitron", sans-serif;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: 0.5px;
+    }
+
+    .sign {
+      margin-top: 28px;
+      font-family: "Orbitron", sans-serif;
+      font-weight: 700;
+      line-height: 1.6;
+      color: #fff;
+    }
+
+    .sign span {
+      display: block;
+      font-size: 0.82rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #8be0ff;
+      text-shadow: 0 0 10px rgba(77,150,255,0.6);
+    }
+
+    .support {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 26px;
+      padding: 13px 24px;
+      background: #FFDD00;
+      color: #000;
+      font-weight: 700;
+      font-size: 1rem;
+      text-decoration: none;
+      border: 2px solid #000;
+      border-radius: 11px;
+      box-shadow: 0 0 18px rgba(255,221,0,0.45);
+      transition: transform 0.18s ease, box-shadow 0.25s ease;
+    }
+
+    .support:hover, .support:focus-visible {
+      transform: translateY(-2px);
+      box-shadow: 0 0 30px rgba(255,221,0,0.75);
+      outline: none;
+    }
+
+    footer {
+      position: relative;
+      z-index: 1;
+      margin-top: auto;
+      padding-top: 44px;
+      font-family: "Press Start 2P", monospace;
+      font-size: 8px;
+      letter-spacing: 1px;
+      line-height: 1.8;
+      text-align: center;
+      color: #6f6b9a;
+    }
+
+    @media (max-width: 480px) {
+      .letter { padding: 28px 20px 24px; }
+      .letter p { font-size: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <a class="back" href="../">&#9664; BACK TO GAMES</a>
+
+  <article class="letter">
+    <h1 class="stamp">DO NOT SKIP THIS LETTER!</h1>
+
+    <p class="greeting">Dear Members,</p>
+
+    <p>We are here to inform you that there is a new game called Astronomia. We have heard the lack of players have affected it to the point where the over +50 players are fake. On CuriousScout, we calculate how many times games are played, not how many players. So the near 70 players on CuriousScout were either me testing the game, or some people who take a look at it for about a minute and go play something else.</p>
+
+    <p>Because of how hard I work to make the game, we encourage people to collaborate by supporting how hard I work to make these games happen. Plus we can shut CuriousScout down any day we want (if it continues, it will stay on the World Wide Web for about 40 years), so enjoy these gracefully playful games until you turn about 45 to even about 55!</p>
+
+    <p>Thank you for your attention and have a lovely Christmas break.</p>
+
+    <div class="sign">
+      Lunga Khumalo
+      <span>CuriousScout</span>
+    </div>
+
+    <a class="support" href="https://buymeacoffee.com/curiousscout" target="_blank" rel="noopener">&#129302; Support my work</a>
+  </article>
+
+  <footer>Made with care &middot; CuriousScout &middot; By Lunga Khumalo</footer>
+</body>
+</html>
