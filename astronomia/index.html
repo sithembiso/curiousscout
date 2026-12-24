@@ -3546,15 +3546,56 @@ const TYPES = {
   satellite: {
     // The weight of the International Space Station. It is drawn far bigger
     // than its real hundred metres, or it would never be more than a dot.
-    label: 'Satellite', group: 'PLANETS', mass: 420000 / KG_PER_ME, rad: 0.008,
+    label: 'Satellite', group: 'SPACECRAFT', mass: 420000 / KG_PER_ME, rad: 0.008,
     craft: true, spin: 0.07,
     blurb: 'A spacecraft of our own: solar panels, a gold-foil body and a dish to talk home with. Click next to a planet or moon and it goes straight into orbit round it.'
   },
   iss: {
     // 420 tonnes and 109 metres across its truss; drawn far bigger, like the satellite
-    label: 'ISS', group: 'PLANETS', pname: 'ISS', mass: 420000 / KG_PER_ME, rad: 0.012,
+    label: 'ISS', group: 'SPACECRAFT', pname: 'ISS', mass: 420000 / KG_PER_ME, rad: 0.012,
     craft: true, iss: true, spin: 0.0639,          // it turns once an orbit, to keep facing the Earth
     blurb: 'The International Space Station: the biggest thing people have ever built in space, as wide as a football pitch, with people living aboard since the year 2000. It goes round the Earth every 92 minutes, 400 km up. Click next to a planet and it goes straight into orbit.'
+  },
+  jwst: {
+    // 6.2 tonnes; its sunshield is the size of a tennis court. Drawn far bigger, like every craft
+    label: 'JWST', group: 'SPACECRAFT', pname: 'JWST', mass: 6200 / KG_PER_ME, rad: 0.012,
+    craft: true, model: 'jwst', spin: 1e6,
+    blurb: 'The James Webb Space Telescope: a mirror 6.5 metres across made of 18 gold-coated hexagons, shaded by a sunshield the size of a tennis court so it can stay at about -230 °C and see the heat of the first galaxies. It works 1.5 million km from Earth, past it from the Sun.'
+  },
+  hubble: {
+    label: 'Hubble', group: 'SPACECRAFT', pname: 'Hubble', mass: 11110 / KG_PER_ME, rad: 0.009,
+    craft: true, model: 'hubble', spin: 0.066,
+    blurb: 'The Hubble Space Telescope: a school bus-sized telescope going round the Earth every 95 minutes since 1990. Astronauts flew up to repair and upgrade it five times.'
+  },
+  starlink: {
+    label: 'Starlink satellite', group: 'SPACECRAFT', pname: 'Starlink', mass: 800 / KG_PER_ME, rad: 0.006,
+    craft: true, model: 'starlink', spin: 0.066,
+    blurb: 'One of SpaceX\'s Starlink internet satellites: a flat box about the size of a car with two long solar arrays. Thousands of them go round the Earth about 550 km up.'
+  },
+  starlink_swarm: {
+    label: 'Starlink constellation', group: 'SPACECRAFT', pname: 'Starlink', mass: 800 * 1584 / KG_PER_ME, rad: 0.006,
+    craft: true, model: 'starlinks', spin: 0.066,
+    blurb: 'A whole shell of Starlink satellites: click right next to a planet and 1,584 of them surround it in 72 orbital planes tipped 53 degrees, all going round together, like the real first shell round the Earth.'
+  },
+  starship: {
+    label: 'Starship', group: 'SPACECRAFT', pname: 'Starship', mass: 1.3e6 / KG_PER_ME, rad: 0.014,
+    craft: true, model: 'ship', spin: 1e6,
+    blurb: 'SpaceX\'s Starship: a stainless steel spaceship 50 metres tall, built to be flown again and again. Black tiles shield its belly from the heat of coming home, and four flaps steer it as it falls.'
+  },
+  super_heavy: {
+    label: 'Super Heavy', group: 'SPACECRAFT', pname: 'Super Heavy', mass: 3.6e6 / KG_PER_ME, rad: 0.018,
+    craft: true, model: 'booster', spin: 1e6,
+    blurb: 'Starship\'s booster: 71 metres of steel with 33 Raptor engines underneath, the most powerful rocket stage ever flown. Its four grid fins steer it back down to be caught by the tower that launched it.'
+  },
+  starship_stack: {
+    label: 'Starship (full stack)', group: 'SPACECRAFT', pname: 'Starship', mass: 5e6 / KG_PER_ME, rad: 0.024,
+    craft: true, model: 'stack', spin: 1e6,
+    blurb: 'Starship standing on Super Heavy, 121 metres tall: the biggest and most powerful rocket ever built.'
+  },
+  starship_hls: {
+    label: 'Starship HLS', group: 'SPACECRAFT', pname: 'Starship HLS', mass: 1.3e6 / KG_PER_ME, rad: 0.014,
+    craft: true, model: 'hls', spin: 1e6,
+    blurb: 'The Human Landing System: a Starship made to land astronauts on the Moon. It never comes back through an atmosphere, so it has no heat shield and no flaps: just legs, a white coat and landing thrusters high on its side.'
   },
 
   /* ---- moons & debris --------------------------------------------------- */
@@ -3999,7 +4040,7 @@ const TYPES = {
   }
 };
 
-const GROUPS = ['STARS', 'PLANETS', 'MOONS & DEBRIS', 'EXOTIC', 'HYPOTHETICAL', 'DISCS & GALAXIES', 'COSMIC', 'SOLAR SYSTEM', 'MOONS OF THE PLANETS'];
+const GROUPS = ['STARS', 'PLANETS', 'SPACECRAFT', 'MOONS & DEBRIS', 'EXOTIC', 'HYPOTHETICAL', 'DISCS & GALAXIES', 'COSMIC', 'SOLAR SYSTEM', 'MOONS OF THE PLANETS'];
 
 /* Representative swatch colour for each palette entry. */
 const SWATCH = {
@@ -4013,6 +4054,8 @@ const SWATCH = {
   terrestrial: '#4d96ff', super_earth: '#5aa870', ocean_world: '#2bb4d6', desert_world: '#c98a52',
   ice_world: '#dbeaf7', lava_world: '#ff6a2a', gas_giant: '#d9b183', ice_giant: '#5aa8de',
   ringed_giant: '#e8d3a0', satellite: '#cfd8e6', iss: '#e6c48a',
+  jwst: '#e0a83c', hubble: '#dfe3ea', starlink: '#9aa6bb', starlink_swarm: '#9aa6bb', starship: '#c9cdd3',
+  super_heavy: '#c9cdd3', starship_stack: '#c9cdd3', starship_hls: '#f2f3f5',
   moon: '#b0aca6', dwarf_planet: '#cfe0ea', asteroid: '#7d746c', comet: '#9fd8ff',
   gas_clump: '#ff9a4a', plasma: '#cfe8ff',
   black_hole: '#b388ff', smbh: '#ff6fd8', white_hole: '#fff3b0', rogue_planet: '#54627e',
@@ -11140,6 +11183,7 @@ function buildVisual(b) {
   else if (b.kind === 'gal') buildGalaxy(b, grp);
   else if (b.kind === 'gas') buildClump(b, grp);
   else if (def.iss) buildISS(b, grp);
+  else if (def.model) buildFamous(b, grp, def.model);
   else if (def.craft) buildCraft(b, grp);
   else buildWorld(b, def, grp);
 
@@ -11249,6 +11293,222 @@ function buildCraft(b, grp) {
   craft.add(mast);
   grp.add(craft);
   b.parts.surf = craft;
+}
+
+/* ------------------------------------------------------- famous spacecraft */
+/*
+ * Real spacecraft, built as they look: JWST and Hubble, Starlink (one
+ * satellite, or a whole constellation round a planet), and SpaceX's Starship
+ * (the ship, the Super Heavy booster, the two stacked, and the Moon lander).
+ * Like the ISS they are drawn far bigger than life, or they would never be
+ * more than a dot. Each is made of a handful of shared parts.
+ */
+function getFamousKit() {
+  const k = getCraftKit();
+  if (k.famous) return k;
+  const shared = (m) => { m.userData.shared = true; return m; };
+  k.famous = true;
+  // (not too mirror-like: with nothing round it to reflect, very shiny metal draws nearly black)
+  k.steel = shared(new THREE.MeshStandardMaterial({ color: 0xc9cdd3, metalness: 0.5, roughness: 0.34 }));
+  k.tiles = shared(new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.1, roughness: 0.85, side: THREE.DoubleSide }));
+  k.paint = shared(new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 0.15, roughness: 0.5 }));
+  k.engine = shared(new THREE.MeshStandardMaterial({ color: 0x2a2b2e, metalness: 0.7, roughness: 0.45, side: THREE.DoubleSide }));
+  k.gold = shared(new THREE.MeshStandardMaterial({ color: 0xe0a83c, metalness: 1, roughness: 0.18, emissive: new THREE.Color(0x2a1800) }));
+  k.shield = shared(new THREE.MeshStandardMaterial({ color: 0xc8bcd6, metalness: 0.75, roughness: 0.3, side: THREE.DoubleSide }));
+  k.silver = shared(new THREE.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 0.35, roughness: 0.4 }));
+  k.slBus = shared(new THREE.MeshStandardMaterial({ color: 0x8d939c, metalness: 0.6, roughness: 0.4 }));
+  // a Starship's body, its nose (an ogive), and the same halved for the heat shield's black tiles
+  const nose = [];
+  for (let i = 0; i <= 12; i++) { const t = i / 12; nose.push(new THREE.Vector2(0.27 * Math.sqrt(Math.max(0, 1 - t * t)), t * 0.75)); }
+  k.ssBody = new THREE.CylinderGeometry(0.27, 0.27, 2.2, 32, 1, true);
+  k.ssNose = new THREE.LatheGeometry(nose, 32);
+  k.ssBodyHalf = new THREE.CylinderGeometry(0.274, 0.274, 2.2, 20, 1, true, Math.PI / 2, Math.PI);
+  k.ssNoseHalf = new THREE.LatheGeometry(nose.map(p => new THREE.Vector2(p.x * 1.015, p.y)), 20, Math.PI / 2, Math.PI);
+  k.flapFwd = new THREE.BoxGeometry(0.32, 0.42, 0.025);
+  k.flapAft = new THREE.BoxGeometry(0.42, 0.62, 0.03);
+  k.bellSea = new THREE.CylinderGeometry(0.045, 0.075, 0.16, 14, 1, true);
+  k.bellVac = new THREE.CylinderGeometry(0.06, 0.11, 0.22, 16, 1, true);
+  k.bellSmall = new THREE.CylinderGeometry(0.018, 0.03, 0.08, 8, 1, true);
+  k.disc = new THREE.CircleGeometry(1, 32);
+  k.grid = new THREE.BoxGeometry(0.2, 0.16, 0.02);
+  k.leg = new THREE.CylinderGeometry(0.018, 0.018, 0.55, 6);
+  // JWST: a mirror segment (a hexagon), a strut, the sunshield's diamond
+  k.hex = new THREE.CylinderGeometry(0.15, 0.15, 0.025, 6).rotateX(Math.PI / 2);
+  k.rod = new THREE.CylinderGeometry(0.012, 0.012, 1, 6);
+  const kite = new THREE.Shape();
+  kite.moveTo(0, 1.1); kite.lineTo(0.72, 0.1); kite.lineTo(0.55, -0.9); kite.lineTo(-0.55, -0.9); kite.lineTo(-0.72, 0.1); kite.closePath();
+  k.kite = new THREE.ShapeGeometry(kite).rotateX(-Math.PI / 2);
+  k.box = new THREE.BoxGeometry(1, 1, 1);
+  k.tube = new THREE.CylinderGeometry(1, 1, 1, 28);
+  return k;
+}
+const famousMesh = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); return o; };
+
+/** A Starship: the stainless ship, black heat shield on its belly, flaps and six engines. hls: the white Moon lander. */
+function starshipShip(hls) {
+  const k = getFamousKit(), g = new THREE.Group();
+  g.add(famousMesh(k.ssBody, k.steel));
+  const nose = famousMesh(k.ssNose, hls ? k.paint : k.steel, 0, 1.1, 0);
+  g.add(nose);
+  if (!hls) {
+    g.add(famousMesh(k.ssBodyHalf, k.tiles));
+    g.add(famousMesh(k.ssNoseHalf, k.tiles, 0, 1.1, 0));
+    for (const s of [-1, 1]) {
+      const f = famousMesh(k.flapFwd, k.tiles, s * 0.36, 1.22, 0.08); f.rotation.z = s * 0.35; g.add(f);
+      const a = famousMesh(k.flapAft, k.tiles, s * 0.42, -0.78, 0.06); g.add(a);
+    }
+  } else {
+    // the lander: white top, a ring of landing thrusters, legs, and a docking port on the nose
+    const top = famousMesh(k.ssBody, k.paint, 0, 0.55, 0); top.scale.set(1.01, 0.5, 1.01); g.add(top);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; const t = famousMesh(k.bellSmall, k.engine, Math.cos(a) * 0.28, 0.75, Math.sin(a) * 0.28); t.rotation.z = Math.PI / 2; t.rotation.y = -a; g.add(t); }
+    for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + 0.4; const l = famousMesh(k.leg, k.metal, Math.cos(a) * 0.34, -1.2, Math.sin(a) * 0.34); l.rotation.z = Math.cos(a) * 0.35; l.rotation.x = -Math.sin(a) * 0.35; g.add(l); }
+    const port = famousMesh(k.tube, k.metal, 0, 1.86, 0); port.scale.set(0.07, 0.04, 0.07); g.add(port);
+  }
+  // engines: three for the sea, three bigger ones for vacuum
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * TAU;
+    g.add(famousMesh(k.bellSea, k.engine, Math.cos(a) * 0.08, -1.18, Math.sin(a) * 0.08));
+    g.add(famousMesh(k.bellVac, k.engine, Math.cos(a + Math.PI / 3) * 0.18, -1.21, Math.sin(a + Math.PI / 3) * 0.18));
+  }
+  return g;
+}
+/** Super Heavy: a taller steel booster with four grid fins at the top and 33 engines underneath. */
+function superHeavy() {
+  const k = getFamousKit(), g = new THREE.Group();
+  const body = famousMesh(k.ssBody, k.steel); body.scale.y = 1.85; g.add(body);
+  const ring = famousMesh(k.tube, k.engine, 0, 1.9, 0); ring.scale.set(0.275, 0.16, 0.275); g.add(ring);   // the vented hot-staging ring
+  for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + Math.PI / 4; const f = famousMesh(k.grid, k.engine, Math.cos(a) * 0.34, 1.62, Math.sin(a) * 0.34); f.rotation.y = -a + Math.PI / 2; g.add(f); }
+  const base = famousMesh(k.disc, k.engine, 0, -2.04, 0); base.rotation.x = Math.PI / 2; base.scale.setScalar(0.27); g.add(base);
+  let n = 0;
+  for (const [cnt, r] of [[3, 0.05], [10, 0.13], [20, 0.225]]) for (let i = 0; i < cnt; i++, n++) {
+    const a = i / cnt * TAU;
+    const e = famousMesh(k.bellSea, k.engine, Math.cos(a) * r, -2.1, Math.sin(a) * r); e.scale.setScalar(0.55); g.add(e);
+  }
+  return g;
+}
+/** JWST: 18 gold mirror segments in a honeycomb, the secondary mirror on three struts, the five-layer sunshield. */
+function buildJWST(g) {
+  const k = getFamousKit();
+  // the sunshield: five silvery layers, a little apart
+  for (let i = 0; i < 5; i++) { const l = famousMesh(k.kite, k.shield, 0, -0.35 - i * 0.045, 0); l.scale.setScalar(1 - i * 0.03); g.add(l); }
+  // the mirror, standing on the shield, tipped back a little
+  const m = new THREE.Group(); m.position.set(0, 0.5, 0.15); m.rotation.x = -0.18; g.add(m);
+  const s = 0.155;
+  for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++) {
+    const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
+    if (d === 0 || d > 2) continue;
+    // (the real mirror is 18 segments: the centre is left open; trim the two side corners of the outer ring)
+    const x = s * Math.sqrt(3) * (q + r / 2), y = s * 1.5 * r;
+    if (d === 2 && Math.abs(y) < 0.01) continue;
+    const h = famousMesh(k.hex, k.gold, x, y, 0); h.rotation.z = Math.PI / 6; m.add(h);
+  }
+  // the secondary mirror on its three struts
+  const sec = famousMesh(k.hex, k.gold, 0, 0, 0.75); sec.scale.setScalar(0.45); m.add(sec);
+  for (const [x, y] of [[0, 0.55], [-0.5, -0.35], [0.5, -0.35]]) {
+    const st = famousMesh(k.rod, k.metal); const from = new THREE.Vector3(x, y, 0), to = new THREE.Vector3(0, 0, 0.75);
+    st.position.copy(from).add(to).multiplyScalar(0.5); st.scale.y = from.distanceTo(to);
+    st.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()); m.add(st);
+  }
+  // the tower down to the bus, the bus with its solar panel underneath the shield
+  const tw = famousMesh(k.box, k.engine, 0, 0.0, 0.05); tw.scale.set(0.12, 0.6, 0.12); g.add(tw);
+  const bus = famousMesh(k.box, k.engine, 0, -0.68, 0); bus.scale.set(0.42, 0.22, 0.42); g.add(bus);
+  const sp = famousMesh(k.panel, k.cells, 0, -0.78, -0.75); sp.scale.set(0.6, 1, 0.9); sp.rotation.x = 0.25; g.add(sp);
+}
+/** Hubble: a silver tube with its aperture door open, two solar wings, two antennas. */
+function buildHubble(g) {
+  const k = getFamousKit();
+  const tube = famousMesh(k.tube, k.silver); tube.rotation.z = Math.PI / 2; tube.scale.set(0.3, 1.6, 0.3); g.add(tube);
+  const aft = famousMesh(k.tube, k.foil, -0.95, 0, 0); aft.rotation.z = Math.PI / 2; aft.scale.set(0.36, 0.6, 0.36); g.add(aft);
+  const door = famousMesh(k.disc, k.silver, 0.95, 0.3, 0); door.scale.setScalar(0.3); door.rotation.y = Math.PI / 2; door.rotation.z = -1.2; door.position.set(0.98, 0.3, 0); g.add(door);
+  const rim = famousMesh(k.disc, k.engine, 0.801, 0, 0); rim.scale.setScalar(0.28); rim.rotation.y = Math.PI / 2; g.add(rim);
+  for (const s of [-1, 1]) {
+    const mast = famousMesh(k.rod, k.metal, -0.55, 0, s * 0.5); mast.rotation.x = Math.PI / 2; mast.scale.y = 0.45; g.add(mast);
+    const w = famousMesh(k.panel, k.cells, -0.55, 0, s * 1.15); w.rotation.y = Math.PI / 2; w.scale.set(1.1, 1, 0.9); g.add(w);
+    const dish = famousMesh(k.dish, k.white, -0.2, s * 0.55, 0); dish.scale.setScalar(0.45); dish.rotation.x = s > 0 ? Math.PI : 0; g.add(dish);
+  }
+}
+/** A Starlink satellite: a flat grey slab with two long solar arrays. */
+function starlinkSat() {
+  const k = getFamousKit(), g = new THREE.Group();
+  const bus = famousMesh(k.box, k.slBus); bus.scale.set(0.8, 0.08, 0.45); g.add(bus);
+  for (const s of [-1, 1]) { const w = famousMesh(k.panel, k.cells, s * 1.35, 0.06, 0); w.scale.set(1.5, 1, 0.75); g.add(w); }
+  return g;
+}
+
+function buildFamous(b, grp, model) {
+  const g = new THREE.Group();
+  if (model === 'jwst') buildJWST(g);
+  else if (model === 'hubble') buildHubble(g);
+  else if (model === 'starlink' || model === 'starlinks') g.add(starlinkSat());
+  else if (model === 'ship') g.add(starshipShip(false));
+  else if (model === 'hls') g.add(starshipShip(true));
+  else if (model === 'booster') g.add(superHeavy());
+  else if (model === 'stack') {
+    // the ship stands on the booster's hot-staging ring, its engines tucked inside it
+    const bo = superHeavy(); bo.position.y = -1.45; g.add(bo);
+    const sh = starshipShip(false); sh.position.y = 1.72; g.add(sh);
+    g.scale.setScalar(0.6);
+  }
+  grp.add(g);
+  b.parts.surf = g;
+  if (model === 'starlinks') buildStarlinkShell(b, grp);
+}
+
+/* ---- the Starlink constellation */
+/*
+ * Placed beside a planet, a Starlink constellation is a whole shell of
+ * satellites round it, the way the real first shell is laid out: 72 orbital
+ * planes tipped 53 degrees, 22 satellites in each, all going round together.
+ * The body you placed is the lead satellite; the rest are drawn round its
+ * planet at its height, going round at the speed an orbit there goes (they
+ * are drawn, not each worked out as a body of its own).
+ */
+const SL_PLANES = 72, SL_PER = 22, SL_INC = 53 * Math.PI / 180;
+function buildStarlinkShell(b, grp) {
+  const k = getFamousKit();
+  if (!k.slInst) {
+    // flat, with its broad side turned out from the planet (see updateStarlink), so it catches the eye
+    const geo = new THREE.BoxGeometry(1, 0.45, 0.06);
+    k.slInst = geo;
+    k.slInstMat = new THREE.MeshStandardMaterial({ color: 0xb8c4d8, metalness: 0.4, roughness: 0.35, emissive: new THREE.Color(0x26324a) });
+    k.slInstMat.userData.shared = true;
+  }
+  const shell = new THREE.InstancedMesh(k.slInst, k.slInstMat, SL_PLANES * SL_PER);
+  shell.frustumCulled = false;
+  shell.visible = false;
+  grp.add(shell);
+  b.parts.slShell = shell;
+}
+const _slDummy = new THREE.Object3D(), _slQ = new THREE.Quaternion(), _slOff = new THREE.Vector3();
+function updateStarlink(b) {
+  const shell = b.parts && b.parts.slShell;
+  if (!shell) return;
+  const host = b.domHost && b.domHost.alive ? b.domHost : dominantAt(b.p, b);
+  if (!host || host.kind !== 'body' || TYPES[host.type].star || apparentPx(host) < 6) { shell.visible = false; return; }
+  const R = b.p.distanceTo(host.p);
+  if (!(R > visRadius(host) * 1.01) || R > visRadius(host) * 40) { shell.visible = false; return; }
+  shell.visible = true;
+  // the shell rides round the planet, not round the lead satellite: undo the group's own tilt and offset
+  _slQ.copy(b.obj.quaternion).invert();
+  shell.quaternion.copy(_slQ);
+  shell.position.copy(_slOff.copy(host.p).sub(b.p).applyQuaternion(_slQ));
+  const n = Math.sqrt(G * settings.gravity * host.m / (R * R * R));     // radians a day
+  const ph = n * sim.time;
+  // never smaller than a few pixels, or the whole swarm vanishes
+  const size = Math.max(Math.min(visRadius(b) * 0.8, R * 0.015), 3 * worldPerPixel(Math.max(camDist(host.p), 1e-18)));
+  let i = 0;
+  for (let pl = 0; pl < SL_PLANES; pl++) {
+    const O = pl / SL_PLANES * TAU, cO = Math.cos(O), sO = Math.sin(O), ci = Math.cos(SL_INC), si = Math.sin(SL_INC);
+    for (let j = 0; j < SL_PER; j++, i++) {
+      const u = j / SL_PER * TAU + pl * 0.37 + ph, cu = Math.cos(u), su = Math.sin(u);
+      _slDummy.position.set(R * (cO * cu - sO * su * ci), R * su * si, R * (sO * cu + cO * su * ci));
+      _slDummy.lookAt(0, 0, 0);
+      _slDummy.scale.setScalar(size);
+      _slDummy.updateMatrix();
+      shell.setMatrixAt(i, _slDummy.matrix);
+    }
+  }
+  shell.instanceMatrix.needsUpdate = true;
 }
 
 /** Amber solar cells, as the ISS's big arrays look in sunlight. */
@@ -18573,6 +18833,7 @@ function updateVisuals(realDt, simDt) {
 
     if (p.surf && !tiny) p.surf.rotation.y = b.rot;
     updateIce(b, p, tiny);
+    if (p.slShell) updateStarlink(b);
     if (p.storm) { p.storm.visible = !tiny; if (!tiny) p.storm.rotation.y = b.rot + GAS_T.value * (b.stormDrift || 0); }
     if (p.cloud) p.cloud.rotation.y = b.rot * 1.12;
     updateDust(b, def, p, simDt, tiny);
@@ -24009,7 +24270,7 @@ function openHelp() {
     '<li><b>Click any value</b> in that panel (the ones with a dotted line under them) to <b>type it in</b> instead of dragging. Units are optional: <b>2.5 M☉</b>, <b>3 Jupiters</b>, <b>6e24 kg</b>, <b>5000 km</b>, <b>10 hours</b>, <b>300 °C</b> — leave one off and it uses the unit already shown. Press Enter to set it, Esc to cancel.</li>' +
     '<li><b>Click its name</b> in that panel to rename it — type anything and press Enter.</li>' +
     '<li>While something is armed a <b>measuring grid</b> appears on the plane you are dropping onto. The hint at the bottom says how wide one square is, so you can space a system out on purpose. Turn on <b>Snap to the grid</b> in Settings and drops land exactly on the crossings.</li>' +
-    '<li>The <b>Satellite</b> in the Planets list is a spacecraft of our own. Click right next to a planet or moon and it drops straight into orbit round it.</li>' +
+    '<li>The <b>Spacecraft</b> list holds a <b>Satellite</b> of our own, the ISS, JWST, Hubble, Starlink and Starship. The <b>Satellite</b> is a spacecraft of our own. Click right next to a planet or moon and it drops straight into orbit round it.</li>' +
     '<li>The <b>Solar System</b> group at the bottom of the list holds all eight real planets — plus the Sun, the Moon and Pluto — with their real masses, widths, spin periods and axial tilts. Uranus really is tipped over on its side, and Venus really does spin backwards.</li>' +
     '</ul>' +
     '<h3>CUSTOMISE — CHANGING ANYTHING YOU LIKE</h3>' +
